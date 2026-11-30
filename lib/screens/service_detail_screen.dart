@@ -239,11 +239,11 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 20),
+                    Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 20),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(_a.technicianNotes,
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.danger)),
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.danger)),
                     ),
                   ],
                 ),
@@ -371,7 +371,7 @@ class _ActionTile extends StatelessWidget {
                     style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                 if (action.status == SyncStatus.failed && action.errorMessage != null)
                   Text(action.errorMessage!,
-                      style: const TextStyle(fontSize: 11, color: AppColors.danger),
+                      style: TextStyle(fontSize: 11, color: AppColors.danger),
                       maxLines: 6,
                       overflow: TextOverflow.ellipsis),
               ],
@@ -545,7 +545,7 @@ class _HoursSheetState extends State<_HoursSheet> {
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text(_error!, style: const TextStyle(fontSize: 13, color: Colors.red)),
+                child: Text(_error!, style: TextStyle(fontSize: 13, color: AppColors.danger)),
               ),
             if (_lunchMissing)
               Padding(

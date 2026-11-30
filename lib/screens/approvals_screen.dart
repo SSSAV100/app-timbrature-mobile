@@ -394,7 +394,7 @@ class _VacationDecisionSheetState extends State<_VacationDecisionSheet> {
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(_error!, style: const TextStyle(fontSize: 13, color: AppColors.danger)),
+            Text(_error!, style: TextStyle(fontSize: 13, color: AppColors.danger)),
           ],
           const SizedBox(height: 16),
           Row(

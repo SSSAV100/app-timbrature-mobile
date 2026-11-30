@@ -11,11 +11,15 @@ class TimbratureApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: AppConfig.instance.appDisplayName,
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      home: const _StartupGate(),
+    // Si ridisegna quando arriva il colore aziendale del cliente da BC.
+    return ValueListenableBuilder<int>(
+      valueListenable: AppColors.revision,
+      builder: (context, _, __) => MaterialApp(
+        title: AppConfig.instance.appDisplayName,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        home: const _StartupGate(),
+      ),
     );
   }
 }

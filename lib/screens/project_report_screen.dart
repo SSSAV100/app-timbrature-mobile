@@ -186,7 +186,7 @@ class _ReportTile extends StatelessWidget {
                   Text(report.error!,
                       maxLines: 4,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: AppColors.danger)),
+                      style: TextStyle(fontSize: 11, color: AppColors.danger)),
               ],
             ),
           ),
@@ -401,7 +401,7 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
         children: [
           if (_loadError != null)
-            Text(_loadError!, style: const TextStyle(fontSize: 12, color: AppColors.danger))
+            Text(_loadError!, style: TextStyle(fontSize: 12, color: AppColors.danger))
           else
             DropdownButtonFormField<Project>(
               initialValue: _project,
@@ -588,7 +588,7 @@ class _LaborSheetState extends State<_LaborSheet> {
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(_error!, style: const TextStyle(fontSize: 13, color: AppColors.danger)),
+              child: Text(_error!, style: TextStyle(fontSize: 13, color: AppColors.danger)),
             ),
           SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _save, child: const Text('Aggiungi'))),
         ],

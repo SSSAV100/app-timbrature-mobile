@@ -78,7 +78,7 @@ class TimeEntryTile extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
                       entry.errorMessage!,
-                      style: const TextStyle(fontSize: 11, color: AppColors.danger),
+                      style: TextStyle(fontSize: 11, color: AppColors.danger),
                       maxLines: 6,
                       overflow: TextOverflow.ellipsis,
                     ),

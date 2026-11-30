@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'theme.dart';
+
 /// Orari Dalle-Alle delle righe ore (richiesta della commissione
 /// paritetica, 14.11.2026). Le ore si ricavano dagli orari, arrotondate al
 /// centesimo come in BC (SS Work Time Mgt), così ore lavorate e fatturabili
@@ -102,7 +104,7 @@ class TimeRangeFields extends StatelessWidget {
               : hours == null
                   ? 'L\'orario di fine deve essere dopo quello di inizio.'
                   : 'Totale: ${hours.toStringAsFixed(2)} h',
-          style: TextStyle(fontSize: 12, color: hours == null && start != null && end != null ? Colors.red : null),
+          style: TextStyle(fontSize: 12, color: hours == null && start != null && end != null ? AppColors.danger : null),
         ),
       ],
     );

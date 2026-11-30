@@ -67,6 +67,18 @@ class LocalFiles {
     return AppConfig.instance.companyName;
   }
 
+  /// Colore aziendale (#RRGGBB) dalla copia locale di companyBranding; null se manca.
+  static Future<String?> cachedBrandColor() async {
+    try {
+      final cached = await readCache(brandingCacheName);
+      if (cached == null) return null;
+      final rows = jsonDecode(cached) as List;
+      return rows.isEmpty ? null : (rows.first as Map)['primaryColor'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// All'uscita: via le copie locali dei dati letti da BC, tranne il logo.
   static Future<void> clearCache() async {
     final dir = await getApplicationDocumentsDirectory();

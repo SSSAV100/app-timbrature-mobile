@@ -123,13 +123,15 @@ class BcApiService {
 
   /// Nome e logo della società (Informazioni società in BC) per la home,
   /// con copia locale per l'offline. Logo null se non caricato in BC.
-  Future<({String name, Uint8List? logo})> fetchCompanyBranding() async {
+  /// Nome, logo e colore aziendale (#RRGGBB, vuoto = predefinito) della società.
+  Future<({String name, Uint8List? logo, String color})> fetchCompanyBranding() async {
     final rows = await _getWithCache('companyBranding', LocalFiles.brandingCacheName);
-    if (rows.isEmpty) return (name: '', logo: null);
+    if (rows.isEmpty) return (name: '', logo: null, color: '');
     final logoBase64 = rows.first['logoBase64'] as String? ?? '';
     return (
       name: rows.first['name'] as String? ?? '',
       logo: logoBase64.isEmpty ? null : base64Decode(logoBase64),
+      color: rows.first['primaryColor'] as String? ?? '',
     );
   }
 

@@ -159,6 +159,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadBranding() async {
     try {
       final branding = await BcApiService.instance.fetchCompanyBranding();
+      // Colore del cliente (o predefinito se la Setup non lo ha): ridisegna il tema.
+      AppColors.applyCompanyColor(branding.color);
       if (mounted) {
         setState(() {
           _companyName = branding.name;

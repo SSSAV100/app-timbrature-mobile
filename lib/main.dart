@@ -3,17 +3,19 @@ import 'package:intl/date_symbol_data_local.dart';
 
 import 'app.dart';
 import 'core/config.dart';
+import 'core/local_files.dart';
 import 'core/theme.dart';
 import 'services/auth_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Carica la configurazione del cliente (assets/client_config.json) e
-  // applica il suo colore aziendale alla palette, PRIMA di costruire
-  // qualunque widget. Vedi core/config.dart per i dettagli.
+  // Carica la configurazione (assets/client_config.json) e applica il colore
+  // predefinito; poi, se c'è, quello del cliente salvato dall'ultimo login
+  // (companyBranding), PRIMA di costruire qualunque widget.
   final config = await AppConfig.load();
-  AppColors.applyBrandColor(config.primaryColorHex);
+  AppColors.setDefaultBrandColor(config.primaryColorHex);
+  AppColors.applyCompanyColor(await LocalFiles.cachedBrandColor());
 
   // Necessario perché ore_progetti_screen.dart formatta le date in
   // italiano (es. "lunedì 17 settembre"); senza questa riga, DateFormat

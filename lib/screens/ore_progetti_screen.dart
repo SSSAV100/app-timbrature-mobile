@@ -444,7 +444,7 @@ class _AddTimeEntrySheetState extends State<_AddTimeEntrySheet> {
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text(_error!, style: const TextStyle(fontSize: 13, color: Colors.red)),
+                child: Text(_error!, style: TextStyle(fontSize: 13, color: AppColors.danger)),
               ),
             if (_lunchMissing)
               Padding(

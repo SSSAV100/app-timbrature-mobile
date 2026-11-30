@@ -187,7 +187,7 @@ class _AssignmentTile extends StatelessWidget {
                       // Note dell'ufficio per il tecnico: da leggere nel dettaglio.
                       if (assignment.technicianNotes.isNotEmpty) ...[
                         const SizedBox(width: 6),
-                        const Icon(Icons.warning_amber_rounded, size: 18, color: AppColors.danger),
+                        Icon(Icons.warning_amber_rounded, size: 18, color: AppColors.danger),
                       ],
                     ],
                   ),

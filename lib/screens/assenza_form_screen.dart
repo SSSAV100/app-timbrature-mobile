@@ -222,7 +222,7 @@ class _AssenzaFormScreenState extends State<AssenzaFormScreen> {
 
           if (_type == AssenzaType.ferie) ...[
             if (_approversError != null)
-              Text(_approversError!, style: const TextStyle(fontSize: 12, color: AppColors.danger))
+              Text(_approversError!, style: TextStyle(fontSize: 12, color: AppColors.danger))
             else
               DropdownButtonFormField<VacationApprover>(
                 initialValue: _approver,

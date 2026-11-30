@@ -162,7 +162,7 @@ class _NoteSpeseScreenState extends State<NoteSpeseScreen> {
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
                       nota.errorMessage!,
-                      style: const TextStyle(fontSize: 11, color: AppColors.danger),
+                      style: TextStyle(fontSize: 11, color: AppColors.danger),
                       maxLines: 6,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -409,7 +409,7 @@ class _AddNotaSpesaSheetState extends State<_AddNotaSpesaSheet> {
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text(_error!, style: const TextStyle(fontSize: 13, color: Colors.red)),
+                child: Text(_error!, style: TextStyle(fontSize: 13, color: AppColors.danger)),
               ),
             SizedBox(
               width: double.infinity,

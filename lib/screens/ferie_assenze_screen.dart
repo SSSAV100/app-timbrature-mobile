@@ -171,7 +171,7 @@ class _FerieAssenzeScreenState extends State<FerieAssenzeScreen> {
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
                       request.errorMessage!,
-                      style: const TextStyle(fontSize: 11, color: AppColors.danger),
+                      style: TextStyle(fontSize: 11, color: AppColors.danger),
                       maxLines: 6,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -202,7 +202,7 @@ class _FerieAssenzeScreenState extends State<FerieAssenzeScreen> {
           if (status.comment.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text(status.comment, style: const TextStyle(fontSize: 12, color: AppColors.danger)),
+              child: Text(status.comment, style: TextStyle(fontSize: 12, color: AppColors.danger)),
             ),
         ],
       );
