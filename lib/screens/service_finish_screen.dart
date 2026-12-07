@@ -15,8 +15,10 @@ import '../core/gps_guard.dart';
 import '../core/theme.dart';
 import '../models/app_user.dart';
 import '../core/work_time.dart';
+import '../models/clock_punch.dart';
 import '../models/service_action.dart';
 import '../models/service_assignment.dart';
+import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
 import 'signature_pad_screen.dart';
 
@@ -57,6 +59,13 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
   DateTime? _startedAt;
   double _alreadyEnteredHours = 0;
 
+  // Timbratura Inizia/Termina (07.12.2026): niente Dalle-Alle, le ore da
+  // fatturare partono dal totale timbrato oggi su questo ordine.
+  final bool _clockMode = ClockService.enabled;
+  List<ClockPunch> _todayPunches = [];
+  ClockPunch? _openPunch;
+  double _closedClockHours = 0;
+
   ServiceAssignment get _a => widget.assignment;
 
   String get _terms {
@@ -90,7 +99,24 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
     }
     _end = TimeOfDay.fromDateTime(now);
     _syncServiceHours();
+    if (_clockMode) _loadClock();
+  }
 
+  /// Segmenti Service di oggi su questo ordine: chiusi + l'aperto fino ad ora.
+  Future<void> _loadClock() async {
+    final punches = (await ClockService.punchesFor(DateTime.now()))
+        .where((p) => p.source == ClockSource.service && p.target.orderNo == _a.orderNo)
+        .toList();
+    final open = punches.where((p) => p.isOpen).lastOrNull;
+    final closed = punches.where((p) => !p.isOpen).fold<double>(0, (sum, p) => sum + p.hours());
+    if (!mounted) return;
+    setState(() {
+      _todayPunches = punches;
+      _openPunch = open;
+      _closedClockHours = closed;
+      final total = closed + (open?.hours() ?? 0);
+      _hoursServiceController.text = _format((total * 100).round() / 100);
+    });
   }
 
   void _syncServiceHours() {
@@ -156,7 +182,12 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
     }
     final hoursService = _parse(_hoursServiceController);
     final hoursSalary = WorkTime.hoursBetween(_start, _end);
-    if (_registerHours) {
+    if (_clockMode) {
+      if (hoursService == null || hoursService < 0) {
+        _snack('Le ore da fatturare devono essere un numero (0 se non si fatturano).');
+        return;
+      }
+    } else if (_registerHours) {
       if (hoursSalary == null) {
         _snack('Indica l\'orario Dalle e Alle (la fine dopo l\'inizio).');
         return;
@@ -194,7 +225,35 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
 
       // Ore prima di tutto il resto: in coda vanno inviate prima della chiusura.
       final pdfActions = [...widget.actions];
-      if (_registerHours) {
+      if (_clockMode) {
+        // Termina della timbratura aperta su questo ordine, con le ore da
+        // fatturare di questo segmento (quanto indicato meno i segmenti già
+        // chiusi oggi; 0 o meno = BC usa la durata). Niente serviceHours.
+        final open = _openPunch;
+        final now = DateTime.now();
+        if (open != null) {
+          final segment = ((hoursService! - _closedClockHours) * 100).round() / 100;
+          await ClockService.end(open, fix: fix, at: now, hoursService: segment > 0 ? segment : null);
+        }
+        // Nel rapporto: le ore da fatturare dalla prima timbratura di oggi.
+        if (_todayPunches.isNotEmpty && hoursService! > 0) {
+          final first = _todayPunches.first.startAt;
+          final last = open != null ? now : (_todayPunches.last.endAt ?? now);
+          pdfActions.add(ServiceAction(
+            localId: '',
+            createdAt: now,
+            kind: ServiceActionKind.hours,
+            orderNo: _a.orderNo,
+            itemLineNo: _a.itemLineNo,
+            payload: {
+              'date': DateFormat('yyyy-MM-dd').format(now),
+              'hoursService': hoursService,
+              'startTime': DateFormat('HH:mm:ss').format(first),
+              'endTime': DateFormat('HH:mm:ss').format(last),
+            },
+          ));
+        }
+      } else if (_registerHours) {
         final hoursPayload = <String, dynamic>{
           'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
           'hoursService': hoursService,
@@ -248,7 +307,58 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
 
   void _snack(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
+  /// Timbratura Inizia/Termina: solo le ore da fatturare, proposte dal
+  /// totale timbrato oggi su questo ordine.
+  Widget _buildClockHoursSection() {
+    final hm = DateFormat('HH:mm');
+    final segments = _todayPunches
+        .map((p) => '${hm.format(p.startAt)}–${p.endAt == null ? 'ora' : hm.format(p.endAt!)}')
+        .join(', ');
+    final value = double.tryParse(_hoursServiceController.text.replaceAll(',', '.')) ?? 0;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _todayPunches.isEmpty
+                ? 'Nessuna timbratura oggi su questo intervento.'
+                : 'Timbrato oggi: $segments',
+            style: const TextStyle(fontSize: 13),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _hoursServiceController,
+            enabled: _openPunch != null,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'Ore da fatturare',
+              helperText: _openPunch != null
+                  ? 'Da fatturare al cliente. Termina anche la timbratura in corso.'
+                  : 'Nessuna timbratura in corso: BC usa le ore timbrate.',
+            ),
+          ),
+          if (value > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                ServiceMarkup.describe(value),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildHoursSection() {
+    if (_clockMode) return _buildClockHoursSection();
     // Ore già inserite con il pulsante "Ore": niente interruttore né campi,
     // per non far registrare le stesse ore due volte.
     if (_alreadyEnteredHours > 0) {

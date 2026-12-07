@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/approval_decision.dart';
 import '../models/assenza_request.dart';
+import '../models/clock_punch.dart';
 import '../models/nota_spesa.dart';
 import '../models/service_action.dart';
 import '../models/time_entry.dart';
@@ -29,7 +30,7 @@ class LocalDbService {
     final path = join(await getDatabasesPath(), 'timbrature_offline.db');
     return openDatabase(
       path,
-      version: 13,
+      version: 14,
       onCreate: (db, version) async {
         await _createPunchesTable(db);
         await _createTimeEntriesTable(db);
@@ -38,6 +39,7 @@ class LocalDbService {
         await _createNoteSpeseTable(db);
         await _createApprovalDecisionsTable(db);
         await _createServiceActionsTable(db);
+        await _createClockTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -89,6 +91,10 @@ class LocalDbService {
           // GPS obbligatorio: precisione ed esito del punto (07.12.2026).
           await db.execute('ALTER TABLE pending_time_entries ADD COLUMN gps_accuracy REAL');
           await db.execute('ALTER TABLE pending_time_entries ADD COLUMN gps_status TEXT');
+        }
+        if (oldVersion < 14) {
+          // Timbratura Inizia/Termina (07.12.2026).
+          await _createClockTables(db);
         }
       },
     );
@@ -187,6 +193,103 @@ class LocalDbService {
         error_message TEXT
       )
     ''');
+  }
+
+  /// Timbratura Inizia/Termina (07.12.2026): i segmenti timbrati (stato
+  /// locale, anche già inviati) e la coda degli eventi Inizia/Termina per BC.
+  Future<void> _createClockTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE clock_punches (
+        punch_id TEXT PRIMARY KEY,
+        source TEXT NOT NULL,
+        day_part TEXT,
+        project_id TEXT,
+        task_id TEXT,
+        order_no TEXT,
+        item_line_no INTEGER,
+        label TEXT,
+        date TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT,
+        status TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE pending_clock_events (
+        local_id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        punch_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        error_message TEXT
+      )
+    ''');
+  }
+
+  // --- Timbratura Inizia/Termina ---
+
+  Future<void> saveClockPunch(ClockPunch punch) async {
+    final db = await database;
+    await db.insert('clock_punches', punch.toDbMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Timbrature aperte (normalmente al massimo una), le più vecchie prima.
+  Future<List<ClockPunch>> getOpenClockPunches() async {
+    final db = await database;
+    final rows = await db.query('clock_punches',
+        where: 'status = ?', whereArgs: [ClockStatus.open.name], orderBy: 'date, start_time');
+    return rows.map(ClockPunch.fromDbMap).toList();
+  }
+
+  /// Timbrature iniziate nel giorno indicato, in ordine di inizio.
+  Future<List<ClockPunch>> getClockPunchesForDate(DateTime date) async {
+    final db = await database;
+    final rows = await db.query('clock_punches',
+        where: 'date = ?', whereArgs: [_dateOnly(date)], orderBy: 'start_time');
+    return rows.map(ClockPunch.fromDbMap).toList();
+  }
+
+  Future<void> deleteClockPunch(String punchId) async {
+    final db = await database;
+    await db.delete('clock_punches', where: 'punch_id = ?', whereArgs: [punchId]);
+    await db.delete('pending_clock_events', where: 'punch_id = ?', whereArgs: [punchId]);
+  }
+
+  Future<void> saveClockEvent(ClockEvent event) async {
+    final db = await database;
+    await db.insert('pending_clock_events', event.toDbMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Da inviare (in attesa e falliti), nell'ordine in cui sono stati creati.
+  Future<List<ClockEvent>> getPendingClockEvents() async {
+    final db = await database;
+    final rows = await db.query(
+      'pending_clock_events',
+      where: 'status IN (?, ?)',
+      whereArgs: [SyncStatus.pending.name, SyncStatus.failed.name],
+      orderBy: 'created_at ASC',
+    );
+    return rows.map(ClockEvent.fromDbMap).toList();
+  }
+
+  /// Eventi di una timbratura (inviati o in coda), per lo stato di invio.
+  Future<List<ClockEvent>> getClockEventsFor(String punchId) async {
+    final db = await database;
+    final rows = await db.query('pending_clock_events',
+        where: 'punch_id = ?', whereArgs: [punchId], orderBy: 'created_at ASC');
+    return rows.map(ClockEvent.fromDbMap).toList();
+  }
+
+  Future<void> markClockEventSynced(String localId) async {
+    final db = await database;
+    await db.update('pending_clock_events', {'status': SyncStatus.synced.name, 'error_message': null},
+        where: 'local_id = ?', whereArgs: [localId]);
+  }
+
+  Future<void> markClockEventFailed(String localId, String errorMessage) async {
+    final db = await database;
+    await db.update('pending_clock_events', {'status': SyncStatus.failed.name, 'error_message': errorMessage},
+        where: 'local_id = ?', whereArgs: [localId]);
   }
 
   // --- Azioni sugli interventi Service ---
@@ -581,6 +684,8 @@ class LocalDbService {
     'pending_service_actions',
     'pending_note_spese',
     'pending_approval_decisions',
+    'clock_punches',
+    'pending_clock_events',
   ];
 
   /// Dati salvati sul telefono e non ancora arrivati in BC (in attesa o in
@@ -593,6 +698,7 @@ class LocalDbService {
       getPendingServiceActions(),
       getPendingNoteSpese(),
       getPendingApprovalDecisions(),
+      getPendingClockEvents(),
     ]);
     return results.fold<int>(0, (sum, list) => sum + list.length);
   }

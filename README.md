@@ -348,6 +348,40 @@ ad ogni avvio.
 `responsabileCantiere` (approva lo straordinario sulle commesse di cui è
 Capo Cantiere, o come Approvatore Predefinito).
 
+Dalla 0.18.0 anche `clockMode` (bool, Setup "Timbratura Inizia/Termina") e
+`clockRules` ("12:30|17:30|1" = chiusura automatica mattino | chiusura
+automatica pomeriggio | ore minime di pausa). L'app li tiene sul telefono
+(valgono offline).
+
+### `POST /clockPunches` (timbratura Inizia/Termina, 0.18.0)
+
+Con `me.clockMode` le ore non si scrivono più Dalle-Alle: Inizia/Termina dalla
+home (mattino, pomeriggio, pausa) e Inizia dal dettaglio intervento. Coda
+locale (`pending_clock_events`), inviata per prima da `SyncService`, in ordine.
+
+```json
+{
+  "punchId": "uuid dell'Inizia (lo stesso al Termina)",
+  "punchAction": "start | end",
+  "source": "progetti | service | pausa",
+  "dayPart": "mattino | pomeriggio | none (pausa)",
+  "projectId": "C-1001", "taskId": "100",
+  "orderNo": "SO-0042", "itemLineNo": 10000,
+  "date": "2026-12-07", "punchTime": "07:02:13",
+  "occurredAt": "2026-12-07T06:02:13.000Z",
+  "hoursService": 2.5,
+  "latitude": 46.0, "longitude": 8.9, "gpsAccuracy": 12, "gpsStatus": "ok",
+  "autoClosed": true
+}
+```
+
+`projectId`/`taskId` solo per progetti, `orderNo`/`itemLineNo` solo per
+service. `hoursService` solo sul Termina di un segmento Service (ore da
+fatturare indicate nella chiusura dell'intervento; assente = durata).
+`autoClosed` solo sul Termina generato dall'app per una timbratura rimasta
+aperta oltre il limite (allora `punchTime` = l'ora limite). In clock mode la
+chiusura intervento non invia più `serviceHours`.
+
 ### `GET /pendingApprovals`
 
 Restituisce le richieste in attesa dell'approvazione dell'utente
@@ -373,8 +407,11 @@ che utile).
 }
 ```
 
-`type` è sempre `oreCantiereStraordinario`: ore che superano l'orario
-contrattuale giornaliero. Business Central approva automaticamente quelle
+`type` è `oreCantiereStraordinario` (ore che superano l'orario
+contrattuale giornaliero) oppure `chiusuraAutomatica` (timbratura da
+verificare). Dalla 0.18.0 anche `startTime`, `endTime` e `verifyReason`
+(testo, pieno quando la riga va verificata: chiusa automaticamente o fuori
+dalle regole della giornata); l'app lo mostra in arancione. Business Central approva automaticamente quelle
 entro l'orario contrattuale e instrada qui solo le eccedenze.
 
 ### `POST /pendingApprovals/{id}/decision`

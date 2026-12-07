@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../models/service_action.dart';
 import '../models/service_assignment.dart';
 import '../services/bc_api_service.dart';
+import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
 import '../services/sync_service.dart';
 import 'service_detail_screen.dart';
@@ -93,9 +94,12 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
           children: [
-            // Pausa pranzo anche per chi fa solo Service (26.11.2026).
-            LunchBreakRow(date: DateTime.now()),
-            const SizedBox(height: 12),
+            // Pausa pranzo anche per chi fa solo Service (26.11.2026); con la
+            // timbratura Inizia/Termina la pausa si timbra dalla home.
+            if (!ClockService.enabled) ...[
+              LunchBreakRow(date: DateTime.now()),
+              const SizedBox(height: 12),
+            ],
             if (_message != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),

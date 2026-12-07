@@ -11,8 +11,10 @@ import '../models/project_task.dart';
 import '../models/time_entry.dart';
 import '../models/timesheet_entry.dart' show SyncStatus;
 import '../services/bc_api_service.dart';
+import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
 import '../services/sync_service.dart';
+import '../widgets/clock_card.dart';
 import '../widgets/time_entry_tile.dart';
 
 class OreProgettiScreen extends StatefulWidget {
@@ -27,6 +29,7 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
   List<Project> _projects = [];
   List<TimeEntry> _entries = [];
   DaySlot? _lunch; // pausa pranzo del giorno (inserita da questo telefono)
+  double _clockHours = 0; // ore timbrate con Inizia/Termina nel giorno
 
   /// Voci ore che hanno già un bollettino (inviato o in coda).
   bool _isLoading = true;
@@ -57,6 +60,8 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
         _entries = results[1] as List<TimeEntry>;
       });
       await _loadLunch();
+      final clockHours = await ClockService.workedHours(_selectedDate);
+      if (mounted) setState(() => _clockHours = clockHours);
     } catch (_) {
       setState(() {
         _loadError = 'Impossibile aggiornare i dati (verifica la connessione).';
@@ -67,7 +72,7 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
   }
 
   double get _totalEnteredHours =>
-      _entries.fold(0.0, (sum, e) => sum + e.hoursWorked);
+      _entries.fold(_clockHours, (sum, e) => sum + e.hoursWorked);
 
 
   Future<void> _changeDate(int deltaDays) async {
@@ -136,6 +141,8 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
   @override
   Widget build(BuildContext context) {
     final isToday = _isSameDay(_selectedDate, DateTime.now());
+    // Timbratura Inizia/Termina (Setup di BC): niente inserimento a mano.
+    final clockMode = ClockService.enabled;
     final dateLabel = isToday
         ? 'Oggi, ${DateFormat('d MMMM', 'it_IT').format(_selectedDate)}'
         : DateFormat('EEEE d MMMM', 'it_IT').format(_selectedDate);
@@ -174,7 +181,16 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
             const SizedBox(height: 12),
             _buildSummaryCard(),
             const SizedBox(height: 10),
-            _buildLunchRow(),
+            if (clockMode) ...[
+              _buildClockInfo(),
+              const SizedBox(height: 10),
+              const Text('Timbrature', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              const SizedBox(height: 6),
+              ClockPunchList(date: _selectedDate),
+              const SizedBox(height: 8),
+              const Text('Righe ore', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            ] else
+              _buildLunchRow(),
             const SizedBox(height: 16),
             if (_loadError != null) ...[
               Text(_loadError!, style: const TextStyle(fontSize: 12, color: Colors.orange)),
@@ -205,11 +221,13 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openAddEntrySheet,
-        icon: const Icon(Icons.add),
-        label: const Text('Aggiungi ore'),
-      ),
+      floatingActionButton: clockMode
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _openAddEntrySheet,
+              icon: const Icon(Icons.add),
+              label: const Text('Aggiungi ore'),
+            ),
     );
   }
 
@@ -237,6 +255,27 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
           Text(
             '${_totalEnteredHours.toStringAsFixed(2)} h',
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClockInfo() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border, width: 0.6),
+      ),
+      child: const Row(
+        children: [
+          Icon(Icons.timer_outlined, size: 20, color: AppColors.textSecondary),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text('Le ore si registrano con Inizia/Termina dalla home.',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
           ),
         ],
       ),

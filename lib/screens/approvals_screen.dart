@@ -99,7 +99,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
                     if (_items.isNotEmpty)
                       const Padding(
                         padding: EdgeInsets.only(bottom: 8),
-                        child: Text('Straordinari', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        child: Text('Ore', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                   ],
                   if (_items.isEmpty && _vacations.isEmpty)
@@ -147,9 +147,9 @@ class _ApprovalTile extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              Icons.schedule_outlined,
+              item.verifyReason.isNotEmpty ? Icons.warning_amber_rounded : Icons.schedule_outlined,
               size: 20,
-              color: AppColors.primary,
+              color: item.verifyReason.isNotEmpty ? Colors.orange.shade800 : AppColors.primary,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -158,13 +158,20 @@ class _ApprovalTile extends StatelessWidget {
                 children: [
                   Text(item.employeeName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                   Text(
-                    '${item.projectDescription} · ${dateFormat.format(item.date)}',
+                    [item.projectDescription, dateFormat.format(item.date), if (item.timeRange != null) item.timeRange!]
+                        .join(' · '),
                     style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
-                  const Text(
-                    'Straordinario',
-                    style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                  Text(
+                    item.typeLabel,
+                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
                   ),
+                  // Timbratura chiusa automaticamente o fuori regola (07.12.2026).
+                  if (item.verifyReason.isNotEmpty)
+                    Text(
+                      item.verifyReason,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.orange.shade900),
+                    ),
                 ],
               ),
             ),
@@ -233,9 +240,30 @@ class _DecisionSheetState extends State<_DecisionSheet> {
           Text(widget.item.employeeName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           Text(
-            '${widget.item.projectDescription} · ${dateFormat.format(widget.item.date)} · ${widget.item.hours.toStringAsFixed(1)} h',
+            [
+              widget.item.projectDescription,
+              dateFormat.format(widget.item.date),
+              if (widget.item.timeRange != null) widget.item.timeRange!,
+              '${widget.item.hours.toStringAsFixed(1)} h',
+            ].join(' · '),
             style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
+          const SizedBox(height: 2),
+          Text(widget.item.typeLabel, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          if (widget.item.verifyReason.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.orange.shade300),
+              ),
+              child: Text(widget.item.verifyReason,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.orange.shade900)),
+            ),
+          ],
           if (widget.item.note != null && widget.item.note!.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(widget.item.note!, style: const TextStyle(fontSize: 13)),

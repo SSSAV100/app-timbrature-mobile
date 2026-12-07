@@ -33,6 +33,13 @@ class AppUser {
   /// "GPS obbligatorio per timbrare" dalla Setup (07.12.2026).
   final bool gpsRequired;
 
+  /// Timbratura Inizia/Termina invece del Dalle-Alle (Setup, 07.12.2026).
+  final bool clockMode;
+
+  /// "12:30|17:30|1": chiusura automatica del mattino | del pomeriggio |
+  /// ore minime di pausa pranzo (null = valori predefiniti).
+  final String? clockRules;
+
   /// Ultimo profilo letto da BC (home), per i controlli delle altre schermate.
   static AppUser? current;
 
@@ -48,6 +55,8 @@ class AppUser {
     this.serviceReportTerms,
     this.profile = '',
     this.gpsRequired = false,
+    this.clockMode = false,
+    this.clockRules,
   });
 
   bool get hasServiceModule => modules.contains('service');
@@ -103,6 +112,8 @@ class AppUser {
       serviceReportTerms: json['serviceReportTerms'] as String?,
       profile: json['profile'] as String? ?? '',
       gpsRequired: json['gpsRequired'] as bool? ?? false,
+      clockMode: json['clockMode'] as bool? ?? false,
+      clockRules: json['clockRules'] as String?,
     );
   }
 }

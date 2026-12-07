@@ -4,7 +4,7 @@ description: >
   integrata direttamente con Microsoft Dynamics 365 Business Central
   (nessun middleware esterno).
 publish_to: 'none'
-version: 0.17.0+44
+version: 0.18.0+45
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -50,6 +50,13 @@ dependencies:
   share_plus: ^13.2.1
   url_launcher: ^6.3.2
   permission_handler: ^13.1.1
+
+  # Timbratura Inizia/Termina (07.12.2026): promemoria locali ogni 30 minuti
+  # finché la timbratura resta aperta e avviso alla chiusura automatica.
+  # timezone + flutter_timezone servono per programmarle nell'ora locale.
+  flutter_local_notifications: ^23.0.4
+  timezone: ^0.11.2
+  flutter_timezone: ^5.1.1
 
 dev_dependencies:
   flutter_test:

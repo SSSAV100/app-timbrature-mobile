@@ -7,6 +7,7 @@ import '../models/app_user.dart';
 import '../models/approval_decision.dart';
 import '../models/approval_item.dart';
 import '../models/assenza_request.dart';
+import '../models/clock_punch.dart';
 import '../models/nota_spesa.dart';
 import '../models/project.dart';
 import '../models/service_action.dart';
@@ -184,6 +185,19 @@ class BcApiService {
       Uri.parse('${AuthService.instance.apiBaseUrl}/$entitySet'),
       headers: headers,
       body: jsonEncode(body),
+    );
+    _throwIfNotOk(response);
+  }
+
+  /// Timbratura Inizia/Termina (07.12.2026): POST {customApiBaseUrl}/clockPunches.
+  /// BC è idempotente sul punchId per l'inizio; al termine crea la riga ore,
+  /// le ore Service o la pausa pranzo.
+  Future<void> submitClockEvent(ClockEvent event) async {
+    final headers = await _authHeaders();
+    final response = await http.post(
+      Uri.parse('${AuthService.instance.apiBaseUrl}/clockPunches'),
+      headers: headers,
+      body: jsonEncode(event.payload),
     );
     _throwIfNotOk(response);
   }

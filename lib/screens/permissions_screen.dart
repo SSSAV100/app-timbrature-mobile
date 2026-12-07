@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../core/gps_guard.dart';
 import '../core/theme.dart';
+import '../services/clock_service.dart';
 import '../services/permission_service.dart';
 
 /// Permessi dell'app (07.12.2026): posizione (obbligatoria per timbrare se
-/// "GPS obbligatorio" è attivo nella Setup di BC) e fotocamera (foto di
-/// interventi e bollettini, mai obbligatorie). Si aggiorna da sola quando si
+/// "GPS obbligatorio" è attivo nella Setup di BC), fotocamera (foto di
+/// interventi e bollettini, mai obbligatorie) e, con la timbratura
+/// Inizia/Termina, notifiche. Si aggiorna da sola quando si
 /// torna dalle impostazioni del telefono.
 class PermissionsScreen extends StatefulWidget {
   /// Mostrata all'avvio: pulsante "Continua" invece della freccia indietro.
@@ -97,6 +99,22 @@ class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindi
                     await _refresh();
                   },
                 ),
+                // Timbratura Inizia/Termina: promemoria se resta aperta.
+                if (ClockService.enabled) ...[
+                  const SizedBox(height: 12),
+                  _PermissionCard(
+                    icon: Icons.notifications_outlined,
+                    title: 'Notifiche',
+                    why: 'Ti ricordano la timbratura ancora aperta e ti avvisano della chiusura automatica.',
+                    ok: s.notificationsGranted,
+                    statusText: s.notificationsGranted ? 'Consentite' : 'Non consentite',
+                    buttonText: 'Consenti',
+                    onPressed: () async {
+                      await PermissionService.requestNotifications();
+                      await _refresh();
+                    },
+                  ),
+                ],
                 if (GpsGuard.required && !s.locationOk) ...[
                   const SizedBox(height: 16),
                   Text(

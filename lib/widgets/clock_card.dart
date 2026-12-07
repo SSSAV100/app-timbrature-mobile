@@ -1,0 +1,710 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
+
+import '../core/day_parts.dart';
+import '../core/gps_guard.dart';
+import '../core/theme.dart';
+import '../models/app_user.dart';
+import '../models/clock_punch.dart';
+import '../models/project.dart';
+import '../models/project_task.dart';
+import '../models/service_action.dart';
+import '../models/service_assignment.dart';
+import '../models/timesheet_entry.dart' show SyncStatus;
+import '../services/bc_api_service.dart';
+import '../services/clock_service.dart';
+import '../services/local_db_service.dart';
+import '../services/location_service.dart';
+import 'sync_status_dot.dart';
+
+final _hm = DateFormat('HH:mm');
+
+/// Azioni della timbratura Inizia/Termina con i controlli e i messaggi per
+/// l'utente (GPS, pausa pranzo, chiusure automatiche). Usate dalla home e
+/// dal dettaglio intervento.
+class ClockActions {
+  ClockActions._();
+
+  /// Chiude le timbrature scadute e, se ce ne sono, lo dice all'utente.
+  static Future<void> runAutoClose(BuildContext context) async {
+    final closed = await ClockService.autoCloseExpired();
+    if (closed.isEmpty || !context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Timbratura chiusa automaticamente'),
+        content: Text(closed.map(ClockService.autoClosedText).join('\n\n')),
+        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+      ),
+    );
+  }
+
+  static void _snack(BuildContext context, String text) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Inizia mattino / pomeriggio dalla home: scelta di commessa o intervento.
+  static Future<void> startWork(BuildContext context, DayPart part) async {
+    await runAutoClose(context);
+    if (!context.mounted) return;
+    final now = DateTime.now();
+    if (part == DayPart.mattino && !now.isBefore(ClockService.morningCloseOn(now))) {
+      _snack(context, 'Il mattino si chiude alle ${_hm.format(ClockService.morningCloseOn(now))}: inizia il pomeriggio.');
+      return;
+    }
+    if (part == DayPart.pomeriggio) {
+      final error = await ClockService.checkAfternoonStart(now);
+      if (error != null) {
+        if (context.mounted) _snack(context, error);
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    final choice = await ClockTargetSheet.open(context, part);
+    if (choice == null || !context.mounted) return;
+    final fix = await GpsGuard.captureForPunch(context);
+    if (fix == null) return;
+    final at = DateTime.now();
+    if (choice.assignment != null) await queueServiceStart(choice.assignment!, fix, at);
+    await ClockService.start(target: choice.target, dayPart: part, fix: fix, at: at);
+  }
+
+  /// Inizia dal dettaglio intervento: parte della giornata automatica.
+  /// [fix] già rilevato dal chiamante. False se non si può iniziare.
+  static Future<bool> startService(BuildContext context, ServiceAssignment a, GpsFix fix) async {
+    await runAutoClose(context);
+    final now = DateTime.now();
+    final open = await ClockService.openPunch();
+    if (open != null && open.isPause) {
+      if (context.mounted) _snack(context, 'Prima chiudi la pausa con Fine pausa.');
+      return false;
+    }
+    final part = await ClockService.automaticPart(now);
+    if (part == DayPart.pomeriggio) {
+      final error = await ClockService.checkAfternoonStart(now);
+      if (error != null) {
+        if (context.mounted) _snack(context, error);
+        return false;
+      }
+    }
+    await ClockService.start(target: serviceTarget(a), dayPart: part, fix: fix, at: now);
+    return true;
+  }
+
+  static ClockTarget serviceTarget(ServiceAssignment a) => ClockTarget(
+        source: ClockSource.service,
+        orderNo: a.orderNo,
+        itemLineNo: a.itemLineNo,
+        label: [a.orderNo, if (a.customerName.isNotEmpty) a.customerName].join(' · '),
+      );
+
+  /// L'evento "start" dell'intervento (serviceEvents), come il pulsante
+  /// Inizia di sempre, se l'intervento non è già in corso.
+  static Future<void> queueServiceStart(ServiceAssignment a, GpsFix fix, DateTime at) async {
+    final actions = await LocalDbService.instance.getServiceActionsFor(a.orderNo, a.itemLineNo);
+    final state = ServiceAction.effectiveState(a.state, actions);
+    if (state != ServiceState.toDo && state != ServiceState.reschedule) return;
+    await LocalDbService.instance.saveServiceAction(ServiceAction(
+      localId: const Uuid().v4(),
+      createdAt: at,
+      kind: ServiceActionKind.event,
+      orderNo: a.orderNo,
+      itemLineNo: a.itemLineNo,
+      payload: {
+        'orderNo': a.orderNo,
+        'itemLineNo': a.itemLineNo,
+        'eventType': 'start',
+        'occurredAt': at.toUtc().toIso8601String(),
+        'effectiveDate': DateFormat('yyyy-MM-dd').format(at),
+        'effectiveTime': DateFormat('HH:mm:00').format(at),
+        ...fix.toBcJson(),
+      },
+    ));
+  }
+
+  /// Inizia pausa: chiude il lavoro aperto allo stesso momento.
+  static Future<void> startPause(BuildContext context) async {
+    await runAutoClose(context);
+    if (!context.mounted) return;
+    final fix = await GpsGuard.captureForPunch(context);
+    if (fix == null) return;
+    await ClockService.start(target: ClockTarget.pause, dayPart: null, fix: fix);
+  }
+
+  /// Termina / Fine pausa della timbratura aperta.
+  static Future<void> endOpen(BuildContext context) async {
+    await runAutoClose(context);
+    final open = await ClockService.openPunch();
+    if (open == null || !context.mounted) return;
+    final fix = await GpsGuard.captureForPunch(context);
+    if (fix == null) return;
+    await ClockService.end(open, fix: fix);
+  }
+}
+
+/// Riquadro "Timbratura" della home (con `me.clockMode`): Inizia mattino /
+/// pomeriggio / pausa, la timbratura in corso con Termina, l'avviso delle
+/// chiusure automatiche di oggi. Controlla le scadenze all'apertura, al
+/// ritorno nell'app e ogni minuto.
+class ClockCard extends StatefulWidget {
+  const ClockCard({super.key});
+
+  @override
+  State<ClockCard> createState() => _ClockCardState();
+}
+
+class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
+  ClockPunch? _open;
+  List<ClockPunch> _today = [];
+  Timer? _timer;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    ClockService.changes.addListener(_load);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      // Solo con la home in primo piano.
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) _check();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    ClockService.changes.removeListener(_load);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _check();
+  }
+
+  Future<void> _check() async {
+    if (!mounted) return;
+    await ClockActions.runAutoClose(context);
+    await _load();
+  }
+
+  Future<void> _load() async {
+    final open = await ClockService.openPunch();
+    final today = await ClockService.punchesFor(DateTime.now());
+    if (mounted) {
+      setState(() {
+        _open = open;
+        _today = today;
+      });
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+      await _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final open = _open;
+    final morningClose = ClockService.morningCloseOn(now);
+    final autoClosed = _today.where((p) => p.status == ClockStatus.autoClosed).toList();
+
+    final Widget body;
+    if (open == null) {
+      final morningOver = !now.isBefore(morningClose);
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            _today.isEmpty ? 'Nessuna timbratura aperta.' : 'Nessuna timbratura aperta. Oggi: ${_summary()}',
+            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: _busy || morningOver
+                    ? null
+                    : () => _run(() => ClockActions.startWork(context, DayPart.mattino)),
+                icon: const Icon(Icons.wb_sunny_outlined, size: 18),
+                label: const Text('Inizia mattino'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: _busy ? null : () => _run(() => ClockActions.startWork(context, DayPart.pomeriggio)),
+                icon: const Icon(Icons.wb_twilight, size: 18),
+                label: const Text('Inizia pomeriggio'),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : () => _run(() => ClockActions.startPause(context)),
+            icon: const Icon(Icons.restaurant_outlined, size: 18),
+            label: const Text('Inizia pausa'),
+          ),
+        ],
+      );
+    } else if (open.isPause) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Pausa dalle ${_hm.format(open.startAt)}',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          FilledButton.icon(
+            onPressed: _busy ? null : () => _run(() => ClockActions.endOpen(context)),
+            icon: const Icon(Icons.stop_circle_outlined, size: 18),
+            label: const Text('Fine pausa'),
+          ),
+        ],
+      );
+    } else {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${open.partLabel} in corso dalle ${_hm.format(open.startAt)}',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+          if (open.target.label.isNotEmpty)
+            Text(open.target.label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: _busy ? null : () => _run(() => ClockActions.endOpen(context)),
+                icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                label: const Text('Termina'),
+                style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : () => _run(() => ClockActions.startPause(context)),
+                icon: const Icon(Icons.restaurant_outlined, size: 18),
+                label: const Text('Inizia pausa'),
+              ),
+            ),
+          ]),
+        ],
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.35), width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Icon(open == null ? Icons.timer_outlined : Icons.timer, size: 20, color: AppColors.primary),
+            const SizedBox(width: 8),
+            Text('Timbratura',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary)),
+          ]),
+          const SizedBox(height: 8),
+          body,
+          for (final p in autoClosed) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.orange.shade300),
+              ),
+              child: Text(
+                ClockService.autoClosedText(p),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.orange.shade900),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// "Mattino 07:00–12:00, Pausa 12:00–13:00".
+  String _summary() => _today
+      .where((p) => p.endAt != null)
+      .map((p) => '${p.partLabel} ${_hm.format(p.startAt)}–${_hm.format(p.endAt!)}')
+      .join(', ');
+}
+
+/// Scelta fatta nel pannello Inizia: commessa/attività o intervento.
+class ClockTargetChoice {
+  final ClockTarget target;
+  final ServiceAssignment? assignment;
+  const ClockTargetChoice(this.target, [this.assignment]);
+}
+
+/// Pannello "Su cosa lavori?" dell'Inizia: Progetto (commessa + attività) o,
+/// con il modulo Service, Intervento di oggi. Preseleziona l'ultimo usato oggi.
+class ClockTargetSheet extends StatefulWidget {
+  final DayPart part;
+  const ClockTargetSheet({super.key, required this.part});
+
+  static Future<ClockTargetChoice?> open(BuildContext context, DayPart part) => showModalBottomSheet<ClockTargetChoice>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: AppColors.surface,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+        builder: (_) => ClockTargetSheet(part: part),
+      );
+
+  @override
+  State<ClockTargetSheet> createState() => _ClockTargetSheetState();
+}
+
+class _ClockTargetSheetState extends State<ClockTargetSheet> {
+  bool _loading = true;
+  String? _error;
+  ClockSource _source = ClockSource.progetti;
+  List<Project> _projects = [];
+  List<ServiceAssignment> _assignments = [];
+  Project? _project;
+  ProjectTask? _task;
+  ServiceAssignment? _assignment;
+
+  bool get _hasService => AppUser.current?.hasServiceModule == true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final last = await ClockService.lastWorkTarget(DateTime.now());
+    try {
+      _projects = await BcApiService.instance.fetchAssignedProjects();
+    } catch (_) {
+      _projects = [];
+    }
+    if (_hasService) {
+      try {
+        final now = DateTime.now();
+        _assignments = (await BcApiService.instance.fetchServiceAssignments())
+            .where((a) =>
+                a.allocationDate.year == now.year &&
+                a.allocationDate.month == now.month &&
+                a.allocationDate.day == now.day &&
+                a.state != ServiceState.finished)
+            .toList();
+      } catch (_) {
+        _assignments = [];
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      if (last?.source == ClockSource.service && _hasService) {
+        _source = ClockSource.service;
+        _assignment = _assignments
+            .where((a) => a.orderNo == last!.orderNo && a.itemLineNo == last.itemLineNo)
+            .firstOrNull;
+      }
+      final lastProject = last?.source == ClockSource.progetti
+          ? _projects.where((p) => p.id == last!.projectId).firstOrNull
+          : null;
+      _selectProject(lastProject ?? _projects.firstOrNull);
+      if (lastProject != null) {
+        _task = lastProject.tasks.where((t) => t.id == last!.taskId).firstOrNull ?? _task;
+      }
+    });
+  }
+
+  // Con una sola attività registrabile la si preseleziona.
+  void _selectProject(Project? project) {
+    _project = project;
+    final tasks = project?.tasks ?? const [];
+    _task = tasks.length == 1 ? tasks.first : null;
+  }
+
+  void _confirm() {
+    if (_source == ClockSource.service) {
+      final a = _assignment;
+      if (a == null) {
+        setState(() => _error = 'Scegli l\'intervento.');
+        return;
+      }
+      Navigator.of(context).pop(ClockTargetChoice(ClockActions.serviceTarget(a), a));
+      return;
+    }
+    if (_project == null) {
+      setState(() => _error = 'Scegli il progetto.');
+      return;
+    }
+    if (_task == null) {
+      setState(() => _error = _project!.tasks.isEmpty
+          ? 'Questo progetto non ha attività su cui registrare ore: contatta l\'ufficio.'
+          : 'Seleziona l\'attività del progetto.');
+      return;
+    }
+    Navigator.of(context).pop(ClockTargetChoice(ClockTarget(
+      source: ClockSource.progetti,
+      projectId: _project!.id,
+      taskId: _task!.id,
+      label: '${_project!.description} · ${_task!.id} ${_task!.description}',
+    )));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tasks = _project?.tasks ?? const <ProjectTask>[];
+    return Padding(
+      padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: MediaQuery.of(context).viewInsets.bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Inizia ${widget.part.label.toLowerCase()}',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            const Text('Su cosa lavori?', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+            const SizedBox(height: 12),
+            if (_loading)
+              const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+            else ...[
+              if (_hasService) ...[
+                SegmentedButton<ClockSource>(
+                  segments: const [
+                    ButtonSegment(value: ClockSource.progetti, label: Text('Progetto'), icon: Icon(Icons.work_outline)),
+                    ButtonSegment(
+                        value: ClockSource.service, label: Text('Intervento'), icon: Icon(Icons.build_outlined)),
+                  ],
+                  selected: {_source},
+                  onSelectionChanged: (s) => setState(() {
+                    _source = s.first;
+                    _error = null;
+                  }),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (_source == ClockSource.progetti) ...[
+                if (_projects.isEmpty)
+                  const Text('Nessun progetto disponibile: aggiorna la home e riprova.',
+                      style: TextStyle(fontSize: 13, color: Colors.orange))
+                else ...[
+                  DropdownButtonFormField<Project>(
+                    initialValue: _project,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Progetto/cantiere'),
+                    items: _projects
+                        .map((p) => DropdownMenuItem(
+                            value: p, child: Text(p.description, overflow: TextOverflow.ellipsis)))
+                        .toList(),
+                    onChanged: (p) => setState(() {
+                      _selectProject(p);
+                      _error = null;
+                    }),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<ProjectTask>(
+                    key: ValueKey(_project?.id),
+                    initialValue: _task,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Attività',
+                      errorText: tasks.isEmpty ? 'Nessuna attività registrabile su questo progetto' : null,
+                    ),
+                    items: tasks
+                        .map((t) => DropdownMenuItem(
+                              value: t,
+                              child: Text('${t.id} · ${t.description}', overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
+                    onChanged: (t) => setState(() {
+                      _task = t;
+                      _error = null;
+                    }),
+                  ),
+                ],
+              ] else ...[
+                if (_assignments.isEmpty)
+                  const Text('Nessun intervento da fare oggi.', style: TextStyle(fontSize: 13, color: Colors.orange))
+                else
+                  for (final a in _assignments)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      color: identical(a, _assignment) ? AppColors.accentBg : null,
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(
+                          identical(a, _assignment) ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                          color: AppColors.primary,
+                        ),
+                        title: Text(a.customerName.isEmpty ? a.orderNo : a.customerName,
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(
+                          [a.orderNo, if (a.plannedTimeRange != null) a.plannedTimeRange!, a.orderDescription]
+                              .where((e) => e.isNotEmpty)
+                              .join(' · '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () => setState(() {
+                          _assignment = a;
+                          _error = null;
+                        }),
+                      ),
+                    ),
+              ],
+              const SizedBox(height: 16),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(_error!, style: TextStyle(fontSize: 13, color: AppColors.danger)),
+                ),
+              ElevatedButton.icon(
+                onPressed: _confirm,
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('Inizia'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Timbrature di un giorno con lo stato di invio a BC (Ore progetti).
+class ClockPunchList extends StatefulWidget {
+  final DateTime date;
+  const ClockPunchList({super.key, required this.date});
+
+  @override
+  State<ClockPunchList> createState() => _ClockPunchListState();
+}
+
+class _ClockPunchListState extends State<ClockPunchList> {
+  List<(ClockPunch, List<ClockEvent>)> _rows = [];
+
+  @override
+  void initState() {
+    super.initState();
+    ClockService.changes.addListener(_load);
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(ClockPunchList old) {
+    super.didUpdateWidget(old);
+    if (old.date != widget.date) _load();
+  }
+
+  @override
+  void dispose() {
+    ClockService.changes.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final punches = await ClockService.punchesFor(widget.date);
+    final rows = <(ClockPunch, List<ClockEvent>)>[];
+    for (final p in punches) {
+      rows.add((p, await LocalDbService.instance.getClockEventsFor(p.punchId)));
+    }
+    if (mounted) setState(() => _rows = rows);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_rows.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: Text('Nessuna timbratura in questo giorno.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+      );
+    }
+    return Column(
+      children: [
+        for (final (punch, events) in _rows) _tile(punch, events),
+      ],
+    );
+  }
+
+  Widget _tile(ClockPunch p, List<ClockEvent> events) {
+    final failed = events.where((e) => e.status == SyncStatus.failed).firstOrNull;
+    final status = failed != null
+        ? SyncStatus.failed
+        : events.isNotEmpty && events.every((e) => e.status == SyncStatus.synced)
+            ? SyncStatus.synced
+            : SyncStatus.pending;
+    final nothingSent = events.every((e) => e.status != SyncStatus.synced);
+    final range = p.endAt == null
+        ? 'dalle ${_hm.format(p.startAt)}, in corso'
+        : '${_hm.format(p.startAt)}–${_hm.format(p.endAt!)} · ${p.hours().toStringAsFixed(2)} h';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.status == ClockStatus.autoClosed ? Colors.orange.shade300 : AppColors.border),
+      ),
+      child: Row(
+        children: [
+          SyncStatusDot(status: status),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${p.partLabel} $range', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                if (!p.isPause && p.target.label.isNotEmpty)
+                  Text(p.target.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                if (p.status == ClockStatus.autoClosed)
+                  Text('Chiusa automaticamente: va in approvazione',
+                      style: TextStyle(fontSize: 11, color: Colors.orange.shade900)),
+                if (failed?.errorMessage != null)
+                  Text(failed!.errorMessage!,
+                      maxLines: 6,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: AppColors.danger)),
+              ],
+            ),
+          ),
+          // Solo ciò che non è ancora arrivato in BC si può togliere.
+          if (nothingSent && failed != null)
+            IconButton(
+              icon: const Icon(Icons.close, size: 18, color: AppColors.textSecondary),
+              onPressed: () async {
+                await ClockService.delete(p);
+                await _load();
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}

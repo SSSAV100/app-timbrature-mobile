@@ -16,9 +16,12 @@ import '../models/app_user.dart';
 import '../models/service_assignment.dart';
 import '../services/auth_service.dart';
 import '../services/bc_api_service.dart';
+import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
+import '../services/notification_service.dart';
 import '../services/permission_service.dart';
 import '../services/sync_service.dart';
+import '../widgets/clock_card.dart';
 import '../widgets/module_tile.dart';
 import 'approvals_screen.dart';
 import 'ferie_assenze_screen.dart';
@@ -62,10 +65,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Permessi del telefono (posizione, fotocamera), per l'avviso in home.
   PermissionsState? _permissions;
 
+  static bool _notificationsAsked = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Timbratura Inizia/Termina: le ore di oggi cambiano a ogni Inizia/Termina.
+    ClockService.changes.addListener(_loadTodaySummary);
     _checkPermissions(atStartup: true);
     _loadProjects();
     _loadCurrentUser();
@@ -94,7 +101,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final state = await PermissionService.check();
     if (!mounted) return;
     setState(() => _permissions = state);
-    if (atStartup && GpsGuard.required && !state.allOk && !PermissionsScreen.shownThisSession) {
+    final missing = (GpsGuard.required && !state.allOk) || (ClockService.enabled && !state.notificationsGranted);
+    if (atStartup && missing && !PermissionsScreen.shownThisSession) {
       PermissionsScreen.shownThisSession = true;
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const PermissionsScreen(atStartup: true)),
@@ -106,6 +114,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ClockService.changes.removeListener(_loadTodaySummary);
     _connectivitySub?.cancel();
     super.dispose();
   }
@@ -148,6 +157,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     if (confirm != true) return;
     await AuthService.instance.signOut();
+    await NotificationService.cancelOpenPunch();
     await LocalDbService.instance.clearAll();
     await LocalFiles.clearCache();
     if (!mounted) return;
@@ -164,6 +174,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       AppUser.current = user;
       final gpsWasRequired = GpsGuard.required;
       await GpsGuard.update(user.gpsRequired);
+      // Timbratura Inizia/Termina (Setup di BC): copia locale per l'offline.
+      await ClockService.update(user.clockMode, user.clockRules);
+      // Notifiche dei promemoria: chieste una volta per avvio.
+      if (user.clockMode && !_notificationsAsked) {
+        _notificationsAsked = true;
+        if (!await NotificationService.isGranted()) await NotificationService.requestPermission();
+      }
       // Primo login o opzione appena accesa in BC: controlla subito i permessi.
       if (!mounted) return;
       if (user.gpsRequired && !gpsWasRequired) _checkPermissions(atStartup: true);
@@ -220,7 +237,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // Totale della giornata: ore di progetto più ore stipendio Service.
     final entries = await LocalDbService.instance.getTimeEntriesForDate(DateTime.now());
     final serviceHours = await LocalDbService.instance.getServiceSalaryHoursForDate(DateTime.now());
-    if (mounted) setState(() => _hoursToday = entries.fold(serviceHours, (sum, e) => sum + e.hoursWorked));
+    // Timbratura Inizia/Termina: ore timbrate oggi (l'aperta fino ad ora).
+    final clockHours = await ClockService.workedHours(DateTime.now());
+    if (mounted) {
+      setState(() => _hoursToday = entries.fold(serviceHours + clockHours, (sum, e) => sum + e.hoursWorked));
+    }
     if (_currentUser?.hasServiceModule != true) return;
     try {
       final now = DateTime.now();
@@ -294,6 +315,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 _buildHeader(),
                 const SizedBox(height: 12),
                 _buildTodaySummary(),
+                // Timbratura Inizia/Termina (Setup di BC, me.clockMode).
+                if (ClockService.enabled) ...[
+                  const SizedBox(height: 12),
+                  const ClockCard(),
+                ],
                 if (GpsGuard.required && _permissions != null && !_permissions!.locationOk) ...[
                   const SizedBox(height: 12),
                   _buildLocationWarning(),

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 
+import 'notification_service.dart';
+
 /// Stato dei permessi che servono all'app (07.12.2026): posizione precisa con
 /// GPS acceso (per timbrare, se "GPS obbligatorio" nella Setup di BC) e
 /// fotocamera (foto di interventi, bollettini, ricevute).
@@ -14,6 +16,9 @@ class PermissionsState {
   final bool cameraGranted;
   final bool cameraDeniedForever;
 
+  /// Notifiche (promemoria della timbratura Inizia/Termina, 07.12.2026).
+  final bool notificationsGranted;
+
   const PermissionsState({
     required this.locationServiceOn,
     required this.locationGranted,
@@ -21,6 +26,7 @@ class PermissionsState {
     required this.locationDeniedForever,
     required this.cameraGranted,
     required this.cameraDeniedForever,
+    required this.notificationsGranted,
   });
 
   /// Si può timbrare con il GPS obbligatorio.
@@ -50,6 +56,7 @@ class PermissionService {
       locationDeniedForever: permission == LocationPermission.deniedForever,
       cameraGranted: camera.isGranted || camera.isLimited,
       cameraDeniedForever: camera.isPermanentlyDenied || camera.isRestricted,
+      notificationsGranted: await NotificationService.isGranted(),
     );
   }
 
@@ -71,6 +78,12 @@ class PermissionService {
     }
     // Concessa ma approssimativa: la posizione precisa si attiva dalle impostazioni.
     await Geolocator.openAppSettings();
+  }
+
+  /// Chiede le notifiche; se il sistema non le chiede più apre le impostazioni.
+  static Future<void> requestNotifications() async {
+    if (await NotificationService.requestPermission()) return;
+    if (!await NotificationService.isGranted()) await ph.openAppSettings();
   }
 
   static Future<void> requestCamera() async {

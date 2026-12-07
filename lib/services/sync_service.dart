@@ -25,6 +25,9 @@ class SyncService {
       final isOnline = !connectivity.contains(ConnectivityResult.none);
       if (!isOnline) return;
 
+      // Timbrature Inizia/Termina prima di tutto: al Termina BC crea le ore,
+      // che devono esserci prima della chiusura dell'intervento.
+      await _syncPendingClockEvents();
       await _syncPendingPunches();
       // Pause pranzo prima delle ore: BC rifiuta le ore del pomeriggio se
       // c'è già il mattino e manca la pausa.
@@ -36,6 +39,24 @@ class SyncService {
       await _syncPendingServiceActions();
     } finally {
       _isSyncing = false;
+    }
+  }
+
+  /// Eventi Inizia/Termina nell'ordine in cui sono stati fatti. Se uno
+  /// fallisce, gli eventi successivi della stessa timbratura aspettano il
+  /// prossimo giro (il Termina non parte prima del suo Inizia).
+  Future<void> _syncPendingClockEvents() async {
+    final pending = await LocalDbService.instance.getPendingClockEvents();
+    final blocked = <String>{};
+    for (final event in pending) {
+      if (blocked.contains(event.punchId)) continue;
+      try {
+        await BcApiService.instance.submitClockEvent(event);
+        await LocalDbService.instance.markClockEventSynced(event.localId);
+      } catch (e) {
+        await LocalDbService.instance.markClockEventFailed(event.localId, e.toString());
+        blocked.add(event.punchId);
+      }
     }
   }
 

@@ -8,11 +8,15 @@ import '../core/service_markup.dart';
 import '../core/gps_guard.dart';
 import '../core/theme.dart';
 import '../core/work_time.dart';
+import '../models/clock_punch.dart';
 import '../models/service_action.dart';
 import '../models/service_assignment.dart';
 import '../models/timesheet_entry.dart' show SyncStatus;
+import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
+import '../services/location_service.dart';
 import '../services/sync_service.dart';
+import '../widgets/clock_card.dart';
 import '../widgets/material_sheet.dart';
 import '../widgets/sync_status_dot.dart';
 import 'service_finish_screen.dart';
@@ -34,17 +38,37 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   static const _uuid = Uuid();
   List<ServiceAction> _actions = [];
 
+  /// Timbratura Inizia/Termina aperta su questo intervento (se c'è).
+  ClockPunch? _openPunch;
+
   ServiceAssignment get _a => widget.assignment;
 
   @override
   void initState() {
     super.initState();
+    ClockService.changes.addListener(_loadActions);
     _loadActions();
+  }
+
+  @override
+  void dispose() {
+    ClockService.changes.removeListener(_loadActions);
+    super.dispose();
   }
 
   Future<void> _loadActions() async {
     final actions = await LocalDbService.instance.getServiceActionsFor(_a.orderNo, _a.itemLineNo);
-    if (mounted) setState(() => _actions = actions);
+    final open = await ClockService.openPunch();
+    final onThis = open != null &&
+        open.source == ClockSource.service &&
+        open.target.orderNo == _a.orderNo &&
+        open.target.itemLineNo == _a.itemLineNo;
+    if (mounted) {
+      setState(() {
+        _actions = actions;
+        _openPunch = onThis ? open : null;
+      });
+    }
   }
 
   /// Stato mostrato: quello di BC, aggiornato dall'ultimo evento fatto
@@ -52,11 +76,11 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   /// l'effetto dei pulsanti anche offline.
   ServiceState get _state => ServiceAction.effectiveState(_a.state, _actions);
 
-  Future<void> _queue(ServiceActionKind kind, Map<String, dynamic> payload, {String? filePath}) async {
-    // Inizia / Termina e riprogramma: un punto GPS. Con "GPS obbligatorio"
-    // senza permessi l'azione non parte.
+  Future<void> _queue(ServiceActionKind kind, Map<String, dynamic> payload, {String? filePath, GpsFix? gps}) async {
+    // Inizia / Termina e riprogramma: un punto GPS (già rilevato se [gps]).
+    // Con "GPS obbligatorio" senza permessi l'azione non parte.
     if (kind == ServiceActionKind.event) {
-      final fix = await GpsGuard.captureForPunch(context);
+      final fix = gps ?? await GpsGuard.captureForPunch(context);
       if (fix == null) return;
       payload = {...payload, ...fix.toBcJson()};
     }
@@ -87,6 +111,32 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
     );
     if (picked == null) return;
     await _start(effective: picked);
+  }
+
+  /// Inizia con la timbratura Inizia/Termina (07.12.2026): niente scelta
+  /// dell'ora, parte una timbratura Service su questo intervento (mattino o
+  /// pomeriggio in automatico) e, se l'intervento non è già in corso, l'evento
+  /// "start" come sempre. Lo stesso punto GPS per tutte e due.
+  Future<void> _startClock() async {
+    final fix = await GpsGuard.captureForPunch(context);
+    if (fix == null || !mounted) return;
+    final started = await ClockActions.startService(context, _a, fix);
+    if (!started) return;
+    if (_state == ServiceState.toDo || _state == ServiceState.reschedule) {
+      final now = DateTime.now();
+      await _queue(
+        ServiceActionKind.event,
+        {
+          'eventType': 'start',
+          'occurredAt': now.toUtc().toIso8601String(),
+          'effectiveDate': DateFormat('yyyy-MM-dd').format(now),
+          'effectiveTime': DateFormat('HH:mm:00').format(now),
+        },
+        gps: fix,
+      );
+    } else {
+      await _loadActions();
+    }
   }
 
   Future<void> _start({TimeOfDay? effective}) {
@@ -198,6 +248,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   Widget build(BuildContext context) {
     final state = _state;
     final isFinished = state == ServiceState.finished;
+    final clockMode = ClockService.enabled;
 
     return Scaffold(
       appBar: AppBar(title: Text(_a.orderNo)),
@@ -279,14 +330,36 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
               Text(_a.workDescription, style: const TextStyle(fontSize: 13)),
             ],
             const SizedBox(height: 20),
+            // Timbratura Inizia/Termina: segmento aperto su questo intervento.
+            if (clockMode && _openPunch != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.timer, size: 18, color: AppColors.primary),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${_openPunch!.partLabel} in corso dalle ${DateFormat('HH:mm').format(_openPunch!.startAt)}',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.primary),
+                    ),
+                  ],
+                ),
+              ),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                if (state == ServiceState.toDo || state == ServiceState.reschedule)
+                // Con la timbratura si può riprendere un intervento già in
+                // corso (es. dopo la pausa): Inizia finché non è timbrato.
+                if (clockMode && !isFinished && _openPunch == null)
+                  FilledButton.icon(
+                      onPressed: _startClock, icon: const Icon(Icons.play_arrow), label: const Text('Inizia'))
+                else if (!clockMode && (state == ServiceState.toDo || state == ServiceState.reschedule))
                   FilledButton.icon(
                       onPressed: _startWithTime, icon: const Icon(Icons.play_arrow), label: const Text('Inizia')),
-                OutlinedButton.icon(onPressed: _addHours, icon: const Icon(Icons.schedule), label: const Text('Ore')),
+                // Con la timbratura le ore vengono da Inizia/Termina.
+                if (!clockMode)
+                  OutlinedButton.icon(onPressed: _addHours, icon: const Icon(Icons.schedule), label: const Text('Ore')),
                 OutlinedButton.icon(
                     onPressed: _addMaterial, icon: const Icon(Icons.inventory_2_outlined), label: const Text('Materiale')),
                 if (!isFinished)

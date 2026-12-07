@@ -7,6 +7,8 @@ import 'core/gps_guard.dart';
 import 'core/local_files.dart';
 import 'core/theme.dart';
 import 'services/auth_service.dart';
+import 'services/clock_service.dart';
+import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,6 +21,10 @@ Future<void> main() async {
   AppColors.applyCompanyColor(await LocalFiles.cachedBrandColor());
   // GPS obbligatorio (Setup di BC): ultimo valore noto, vale anche offline.
   await GpsGuard.loadCached();
+  // Timbratura Inizia/Termina (Setup di BC): ultimo valore noto e regole.
+  await ClockService.loadCached();
+  // Notifiche locali dei promemoria (non chiede permessi qui).
+  await NotificationService.init();
 
   // Necessario perché ore_progetti_screen.dart formatta le date in
   // italiano (es. "lunedì 17 settembre"); senza questa riga, DateFormat
