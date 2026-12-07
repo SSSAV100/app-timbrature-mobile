@@ -304,7 +304,7 @@ Sezione Service, su ordini di assistenza standard di BC (vedi
   `finished` / `reschedule`), `orderDescription`, `itemDescription`,
   `priority`, `zoneCode`, `customerName`, `address`, `postCode`, `city`,
   `contactName`, `phone`, `workDescription`.
-- `POST /serviceEvents`: `{orderNo, itemLineNo, eventType: start|finish|reschedule, occurredAt, note, latitude?, longitude?}`
+- `POST /serviceEvents`: `{orderNo, itemLineNo, eventType: start|finish|reschedule, occurredAt, note, latitude?, longitude?, gpsAccuracy?, gpsStatus?}`
   (GPS opzionale, preso al momento dell'evento).
 - `POST /serviceHours`: `{orderNo, itemLineNo, date, workTypeCode, hoursService, hoursSalary, startTime, endTime, note}`.
   `startTime`/`endTime` ("HH:mm:ss"): BC ricava le ore stipendio dagli orari e le divide in mattino/pomeriggio.
@@ -416,6 +416,14 @@ file .dart da modificare).
 > salvataggio delle righe ore (`timeEntries`, campi `latitude`/`longitude`)
 > e sugli eventi degli interventi (`serviceEvents`). La descrizione sotto,
 > sul calcolo della trasferta dal punto di timbratura, è solo storica.
+>
+> **07.12.2026, GPS obbligatorio** (Setup BC "GPS obbligatorio per timbrare" → `me.gpsRequired`,
+> AL 1.0.0.49, app 0.17.0): senza posizione precisa consentita e GPS acceso non si timbra
+> (`lib/core/gps_guard.dart`, schermata Permessi all'avvio e avviso in home; fotocamera
+> consentita, foto mai obbligatorie). Il punto si aspetta fino a 20 s; oltre, la timbratura
+> passa con `gpsStatus = noFix`. In più su `timeEntries`, `serviceEvents`, `timePunches`:
+> `gpsAccuracy` (metri) e `gpsStatus` (ok / noFix / mocked = posizione simulata su Android).
+> Con l'opzione spenta resta il comportamento sotto (facoltativo, 6 s).
 
 Ogni timbratura include ora, quando disponibile, un singolo punto GPS
 (campi `latitude`/`longitude` già presenti nel payload di `/timePunches`

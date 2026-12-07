@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/day_parts.dart';
+import '../core/gps_guard.dart';
 import '../core/theme.dart';
 import '../core/work_time.dart';
 import '../models/project.dart';
@@ -11,7 +12,6 @@ import '../models/time_entry.dart';
 import '../models/timesheet_entry.dart' show SyncStatus;
 import '../services/bc_api_service.dart';
 import '../services/local_db_service.dart';
-import '../services/location_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/time_entry_tile.dart';
 
@@ -110,9 +110,11 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
 
     if (result == null) return;
 
-    // Un punto GPS al salvataggio: mai bloccante (null se negato/spento).
-    final position = await LocationService.getCurrentPositionOrNull();
-    await LocalDbService.instance.saveTimeEntry(result.withPosition(position?.latitude, position?.longitude));
+    // Un punto GPS al salvataggio. Con "GPS obbligatorio" senza permessi non si salva.
+    if (!mounted) return;
+    final fix = await GpsGuard.captureForPunch(context);
+    if (fix == null) return;
+    await LocalDbService.instance.saveTimeEntry(result.withGps(fix));
     await _loadEverything();
     SyncService.instance.syncAll().then((_) => mounted ? _loadEverything() : null);
   }

@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/config.dart';
 import '../core/day_parts.dart';
+import '../core/gps_guard.dart';
 import '../core/local_files.dart';
 import '../core/theme.dart';
 import '../models/app_user.dart';
@@ -16,6 +17,7 @@ import '../models/service_assignment.dart';
 import '../services/auth_service.dart';
 import '../services/bc_api_service.dart';
 import '../services/local_db_service.dart';
+import '../services/permission_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/module_tile.dart';
 import 'approvals_screen.dart';
@@ -24,6 +26,7 @@ import 'login_screen.dart';
 import 'note_spese_screen.dart';
 import 'project_report_screen.dart';
 import 'ore_progetti_screen.dart';
+import 'permissions_screen.dart';
 import 'service_detail_screen.dart';
 import 'service_list_screen.dart';
 
@@ -34,7 +37,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
   /// Stato della lettura dei cantieri: offline o errore di BC.
@@ -56,9 +59,14 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _nextServiceLoaded = false;
   int? _pendingApprovalsCount;
 
+  /// Permessi del telefono (posizione, fotocamera), per l'avviso in home.
+  PermissionsState? _permissions;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkPermissions(atStartup: true);
     _loadProjects();
     _loadCurrentUser();
     _loadBranding();
@@ -76,7 +84,28 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkPermissions();
+  }
+
+  /// Con "GPS obbligatorio": all'avvio, se manca qualcosa, la schermata
+  /// Permessi (una volta per avvio); sempre l'avviso in home.
+  Future<void> _checkPermissions({bool atStartup = false}) async {
+    final state = await PermissionService.check();
+    if (!mounted) return;
+    setState(() => _permissions = state);
+    if (atStartup && GpsGuard.required && !state.allOk && !PermissionsScreen.shownThisSession) {
+      PermissionsScreen.shownThisSession = true;
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const PermissionsScreen(atStartup: true)),
+      );
+      if (mounted) _checkPermissions();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _connectivitySub?.cancel();
     super.dispose();
   }
@@ -133,6 +162,11 @@ class _HomeScreenState extends State<HomeScreen> {
       final user = await BcApiService.instance.fetchCurrentUser();
       DayRules.current = DayRules.parse(user.dayRules) ?? const DayRules();
       AppUser.current = user;
+      final gpsWasRequired = GpsGuard.required;
+      await GpsGuard.update(user.gpsRequired);
+      // Primo login o opzione appena accesa in BC: controlla subito i permessi.
+      if (!mounted) return;
+      if (user.gpsRequired && !gpsWasRequired) _checkPermissions(atStartup: true);
       setState(() {
         _currentUser = user;
         _userError = null;
@@ -260,6 +294,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 _buildHeader(),
                 const SizedBox(height: 12),
                 _buildTodaySummary(),
+                if (GpsGuard.required && _permissions != null && !_permissions!.locationOk) ...[
+                  const SizedBox(height: 12),
+                  _buildLocationWarning(),
+                ],
                 if (_userError != null) ...[
                   const SizedBox(height: 8),
                   Text(_userError!, style: const TextStyle(fontSize: 11, color: Colors.orange)),
@@ -425,6 +463,37 @@ class _HomeScreenState extends State<HomeScreen> {
             style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 13),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Posizione non disponibile con il GPS obbligatorio: non si può timbrare.
+  Widget _buildLocationWarning() {
+    return Material(
+      color: Colors.orange.shade50,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () async {
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PermissionsScreen()));
+          _checkPermissions();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Icon(Icons.location_off_outlined, color: Colors.orange.shade800),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Posizione non attiva: non puoi timbrare. Tocca per sistemare.',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.orange.shade900),
+                ),
+              ),
+              Icon(Icons.chevron_right, color: Colors.orange.shade800),
+            ],
+          ),
+        ),
       ),
     );
   }

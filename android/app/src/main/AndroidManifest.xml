@@ -1,5 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <!-- Posizione al momento della timbratura, mai in background (07.12.2026).
+         Senza questi permessi dichiarati, su Android il GPS non veniva mai letto.
+         CAMERA non va dichiarato: image_picker usa la fotocamera di sistema
+         (intent), che non chiede permessi; dichiararlo lo renderebbe obbligatorio. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <application
         android:label="SolTime"
         android:name="${applicationName}"

@@ -1,3 +1,4 @@
+import '../services/location_service.dart' show GpsFix, GpsStatus;
 import 'timesheet_entry.dart' show SyncStatus;
 
 /// Una riga di ripartizione ore: quante ore, su quale progetto e task, in
@@ -27,6 +28,8 @@ class TimeEntry {
   final String? dayPart; // "mattino" / "pomeriggio" (26.11.2026); null = righe precedenti
   final double? latitude; // punto GPS al salvataggio, se disponibile
   final double? longitude;
+  final double? gpsAccuracy; // metri
+  final String? gpsStatus; // ok / noFix / mocked (07.12.2026); null = nessun dato
   final String? note;
   SyncStatus status;
   String? errorMessage;
@@ -44,6 +47,8 @@ class TimeEntry {
     this.dayPart,
     this.latitude,
     this.longitude,
+    this.gpsAccuracy,
+    this.gpsStatus,
     this.status = SyncStatus.pending,
     this.errorMessage,
   });
@@ -57,8 +62,8 @@ class TimeEntry {
   bool get hasDistinctBillableHours =>
       hoursBillable != null && hoursBillable != hoursWorked;
 
-  /// Copia con il punto GPS del salvataggio (null se non disponibile).
-  TimeEntry withPosition(double? lat, double? lng) => TimeEntry(
+  /// Copia con il punto GPS del salvataggio.
+  TimeEntry withGps(GpsFix fix) => TimeEntry(
         localId: localId,
         projectId: projectId,
         taskId: taskId,
@@ -69,8 +74,10 @@ class TimeEntry {
         startTime: startTime,
         endTime: endTime,
         dayPart: dayPart,
-        latitude: lat,
-        longitude: lng,
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+        gpsAccuracy: fix.accuracy,
+        gpsStatus: fix.status == GpsStatus.none ? null : fix.status.name,
         status: status,
         errorMessage: errorMessage,
       );
@@ -89,6 +96,8 @@ class TimeEntry {
       if (dayPart != null) 'dayPart': dayPart,
       if (latitude != null) 'latitude': latitude,
       if (longitude != null) 'longitude': longitude,
+      if (gpsAccuracy != null) 'gpsAccuracy': gpsAccuracy!.roundToDouble(),
+      if (gpsStatus != null) 'gpsStatus': gpsStatus,
     };
   }
 
@@ -106,6 +115,8 @@ class TimeEntry {
       'day_part': dayPart,
       'latitude': latitude,
       'longitude': longitude,
+      'gps_accuracy': gpsAccuracy,
+      'gps_status': gpsStatus,
       'status': status.name,
       'error_message': errorMessage,
     };
@@ -125,6 +136,8 @@ class TimeEntry {
       dayPart: map['day_part'] as String?,
       latitude: (map['latitude'] as num?)?.toDouble(),
       longitude: (map['longitude'] as num?)?.toDouble(),
+      gpsAccuracy: (map['gps_accuracy'] as num?)?.toDouble(),
+      gpsStatus: map['gps_status'] as String?,
       status: SyncStatus.values.byName(map['status'] as String),
       errorMessage: map['error_message'] as String?,
     );

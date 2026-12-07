@@ -30,6 +30,9 @@ class AppUser {
   /// operaioProgettiService, tecnico, admin; vuoto = come prima.
   final String profile;
 
+  /// "GPS obbligatorio per timbrare" dalla Setup (07.12.2026).
+  final bool gpsRequired;
+
   /// Ultimo profilo letto da BC (home), per i controlli delle altre schermate.
   static AppUser? current;
 
@@ -44,6 +47,7 @@ class AppUser {
     this.serviceMarkup,
     this.serviceReportTerms,
     this.profile = '',
+    this.gpsRequired = false,
   });
 
   bool get hasServiceModule => modules.contains('service');
@@ -98,6 +102,7 @@ class AppUser {
       serviceMarkup: json['serviceMarkup'] as String?,
       serviceReportTerms: json['serviceReportTerms'] as String?,
       profile: json['profile'] as String? ?? '',
+      gpsRequired: json['gpsRequired'] as bool? ?? false,
     );
   }
 }

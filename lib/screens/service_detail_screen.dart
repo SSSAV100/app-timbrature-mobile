@@ -5,13 +5,13 @@ import 'package:uuid/uuid.dart';
 
 import '../core/day_parts.dart';
 import '../core/service_markup.dart';
+import '../core/gps_guard.dart';
 import '../core/theme.dart';
 import '../core/work_time.dart';
 import '../models/service_action.dart';
 import '../models/service_assignment.dart';
 import '../models/timesheet_entry.dart' show SyncStatus;
 import '../services/local_db_service.dart';
-import '../services/location_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/material_sheet.dart';
 import '../widgets/sync_status_dot.dart';
@@ -53,12 +53,12 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   ServiceState get _state => ServiceAction.effectiveState(_a.state, _actions);
 
   Future<void> _queue(ServiceActionKind kind, Map<String, dynamic> payload, {String? filePath}) async {
-    // Inizia / Da riprogrammare: un punto GPS (mai bloccante).
+    // Inizia / Termina e riprogramma: un punto GPS. Con "GPS obbligatorio"
+    // senza permessi l'azione non parte.
     if (kind == ServiceActionKind.event) {
-      final position = await LocationService.getCurrentPositionOrNull();
-      if (position != null) {
-        payload = {...payload, 'latitude': position.latitude, 'longitude': position.longitude};
-      }
+      final fix = await GpsGuard.captureForPunch(context);
+      if (fix == null) return;
+      payload = {...payload, ...fix.toBcJson()};
     }
     await LocalDbService.instance.saveServiceAction(ServiceAction(
       localId: _uuid.v4(),

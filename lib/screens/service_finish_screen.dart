@@ -11,13 +11,13 @@ import '../core/local_files.dart';
 import '../core/service_report_pdf.dart';
 import '../core/day_parts.dart';
 import '../core/service_markup.dart';
+import '../core/gps_guard.dart';
 import '../core/theme.dart';
 import '../models/app_user.dart';
 import '../core/work_time.dart';
 import '../models/service_action.dart';
 import '../models/service_assignment.dart';
 import '../services/local_db_service.dart';
-import '../services/location_service.dart';
 import 'signature_pad_screen.dart';
 
 /// Chiusura di un intervento: lavoro svolto, foto, nome e firma del cliente.
@@ -182,6 +182,12 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
       }
     }
 
+    // Termina: il punto GPS prima di mettere in coda qualcosa. Con "GPS
+    // obbligatorio" senza permessi non si chiude (niente di mezzo salvato).
+    if (!mounted) return;
+    final fix = await GpsGuard.captureForPunch(context);
+    if (fix == null) return;
+
     setState(() => _isSaving = true);
     try {
       final stamp = DateTime.now().millisecondsSinceEpoch;
@@ -223,11 +229,8 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
         await _queue(ServiceActionKind.attachment, {'fileName': 'foto_${i + 1}_$stamp.jpg'}, filePath: _photoPaths[i]);
       }
       await _queue(ServiceActionKind.attachment, {'fileName': 'rapporto_${_a.orderNo}_$stamp.pdf'}, filePath: pdf.path);
-      // Termina: un punto GPS (mai bloccante).
-      final position = await LocationService.getCurrentPositionOrNull();
       await _queue(ServiceActionKind.event, {
-        if (position != null) 'latitude': position.latitude,
-        if (position != null) 'longitude': position.longitude,
+        ...fix.toBcJson(),
         'eventType': 'finish',
         'occurredAt': DateTime.now().toUtc().toIso8601String(),
         'note': clientName.isEmpty ? workDone : '$workDone (firmato da $clientName)',

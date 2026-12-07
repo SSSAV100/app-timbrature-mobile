@@ -29,7 +29,7 @@ class LocalDbService {
     final path = join(await getDatabasesPath(), 'timbrature_offline.db');
     return openDatabase(
       path,
-      version: 12,
+      version: 13,
       onCreate: (db, version) async {
         await _createPunchesTable(db);
         await _createTimeEntriesTable(db);
@@ -85,6 +85,11 @@ class LocalDbService {
           await db.execute('ALTER TABLE pending_assenze ADD COLUMN approver_resource_no TEXT');
           await db.execute('ALTER TABLE pending_assenze ADD COLUMN approver_name TEXT');
         }
+        if (oldVersion < 13) {
+          // GPS obbligatorio: precisione ed esito del punto (07.12.2026).
+          await db.execute('ALTER TABLE pending_time_entries ADD COLUMN gps_accuracy REAL');
+          await db.execute('ALTER TABLE pending_time_entries ADD COLUMN gps_status TEXT');
+        }
       },
     );
   }
@@ -120,6 +125,8 @@ class LocalDbService {
         day_part TEXT,
         latitude REAL,
         longitude REAL,
+        gps_accuracy REAL,
+        gps_status TEXT,
         status TEXT NOT NULL,
         error_message TEXT
       )
