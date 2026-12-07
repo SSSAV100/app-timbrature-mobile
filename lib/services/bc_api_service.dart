@@ -202,6 +202,27 @@ class BcApiService {
     _throwIfNotOk(response);
   }
 
+  /// Squadra (07.12.2026): colleghi ed esterni che il caposquadra può
+  /// timbrare (GET /teamMembers). La copia locale la tiene TeamService.
+  Future<List<Map<String, dynamic>>> fetchTeamMembers() async {
+    final headers = await _authHeaders();
+    final response = await http.get(Uri.parse('${AuthService.instance.apiBaseUrl}/teamMembers'), headers: headers);
+    _throwIfNotOk(response);
+    return _values(response);
+  }
+
+  /// Timbrature del dipendente in BC (GET /clockPunches; BC o il server di
+  /// login filtrano sul dipendente). [since]: solo da quel giorno (con il
+  /// server il filtro lo mette il server e arrivano tutte).
+  Future<List<Map<String, dynamic>>> fetchClockPunches({DateTime? since}) async {
+    final headers = await _authHeaders();
+    var url = '${AuthService.instance.apiBaseUrl}/clockPunches';
+    if (since != null) url += '?\$filter=${Uri.encodeComponent('date ge ${_dateOnly(since)}')}';
+    final response = await http.get(Uri.parse(url), headers: headers);
+    _throwIfNotOk(response);
+    return _values(response);
+  }
+
   List<Map<String, dynamic>> _values(http.Response response) {
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     return (body['value'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();

@@ -17,6 +17,7 @@ import '../models/service_assignment.dart';
 import '../services/auth_service.dart';
 import '../services/bc_api_service.dart';
 import '../services/clock_service.dart';
+import '../services/team_service.dart';
 import '../services/local_db_service.dart';
 import '../services/notification_service.dart';
 import '../services/permission_service.dart';
@@ -160,6 +161,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await NotificationService.cancelOpenPunch();
     await LocalDbService.instance.clearAll();
     await LocalFiles.clearCache();
+    TeamService.reset();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -176,6 +178,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await GpsGuard.update(user.gpsRequired);
       // Timbratura Inizia/Termina (Setup di BC): copia locale per l'offline.
       await ClockService.update(user.clockMode, user.clockRules);
+      // Squadra (07.12.2026): caposquadra e colleghi, copia locale per l'offline.
+      await TeamService.update(user.canClockForOthers, user.employeeId);
+      if (TeamService.isLeader) TeamService.refreshMembers().then((_) => ClockService.changes.value++);
+      // Collega: timbrature aperte dal caposquadra (anche nomi dei capisquadra).
+      if (user.clockMode) {
+        if (TeamService.members.isEmpty) TeamService.refreshMembers();
+        ClockService.refreshFromLeader();
+      }
       // Notifiche dei promemoria: chieste una volta per avvio.
       if (user.clockMode && !_notificationsAsked) {
         _notificationsAsked = true;

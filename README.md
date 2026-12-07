@@ -353,6 +353,10 @@ Dalla 0.18.0 anche `clockMode` (bool, Setup "Timbratura Inizia/Termina") e
 automatica pomeriggio | ore minime di pausa). L'app li tiene sul telefono
 (valgono offline).
 
+Dalla 0.19.0 anche `canClockForOthers` (bool): vero solo con "Squadre" attivo
+nella Setup (e la timbratura Inizia/Termina) per un caposquadra. L'app lo tiene
+sul telefono, come `clockMode`.
+
 ### `POST /clockPunches` (timbratura Inizia/Termina, 0.18.0)
 
 Con `me.clockMode` le ore non si scrivono più Dalle-Alle: Inizia/Termina dalla
@@ -381,6 +385,56 @@ fatturare indicate nella chiusura dell'intervento; assente = durata).
 `autoClosed` solo sul Termina generato dall'app per una timbratura rimasta
 aperta oltre il limite (allora `punchTime` = l'ora limite). In clock mode la
 chiusura intervento non invia più `serviceHours`.
+
+**Squadra (0.19.0, AL 1.0.0.52).** Il caposquadra timbra anche per i membri
+della squadra: per ogni persona un Inizia/Termina con il **suo** `punchId`,
+più questi campi:
+
+```json
+{
+  "memberNo": "E0042",
+  "externalResourceNo": "R-EXT-01",
+  "teamId": "guid comune alle timbrature della squadra iniziate insieme"
+}
+```
+
+`memberNo` = numero dipendente SwissSalary del collega; `externalResourceNo`
+= risorsa BC di un esterno (uno dei due, mai insieme). La timbratura del
+caposquadra non ha `memberNo` (ma ha `teamId` se c'è una squadra). Il Termina
+di un membro ripete il `memberNo`/`externalResourceNo` del suo Inizia e non ha
+mai `hoursService` (BC usa le ore timbrate). Gli esterni non timbrano la pausa
+(BC la rifiuta): all'Inizia pausa il loro lavoro si chiude. Il collega che
+termina dal suo telefono una timbratura aperta dal caposquadra manda il
+Termina senza `memberNo` (a suo nome).
+
+### `GET /clockPunches` (0.19.0)
+
+Le timbrature del chiamante (filtro sul dipendente di BC o del server di
+login; l'app chiede `$filter=date ge <ieri>`, che il server sostituisce con
+il suo). Campi: `punchId`, `employeeNo`, `teamLeaderNo`, `externalResourceNo`,
+`teamId`, `source`, `dayPart`, `projectId`, `taskId`, `orderNo`, `itemLineNo`,
+`date`, `startTime`, `endTime`, `status` (`open | closed | autoClosed`).
+L'app del collega, all'apertura della home, al ritorno nell'app e a ogni
+sincronizzazione, salva le timbrature `open` con `teamLeaderNo` pieno che non
+ha ancora: le mostra ("Timbratura aperta dal caposquadra …") con il solo
+Termina e blocca un nuovo Inizia finché sono aperte. Se in BC risultano
+chiuse (dal caposquadra o in automatico) le chiude anche sul telefono.
+
+### `GET /teamMembers` (0.19.0)
+
+Chi il caposquadra può mettere in squadra (vuoto con "Squadre" spento):
+
+```json
+{ "value": [
+  { "memberNo": "E0042", "external": false, "name": "Luca Bianchi", "resourceNo": "LB" },
+  { "memberNo": "R-EXT-01", "external": true, "name": "Ditta Rossi", "resourceNo": "R-EXT-01" }
+] }
+```
+
+Interni: `memberNo` = numero dipendente (l'app toglie il proprio, da
+`me.employeeId`); esterni: `memberNo` = numero risorsa. Copia locale per
+l'offline (`team_members.json`); la squadra scelta vale per la giornata
+(`team_today.json`) e la riprende l'Inizia successivo.
 
 ### `GET /pendingApprovals`
 

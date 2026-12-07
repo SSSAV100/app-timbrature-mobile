@@ -30,7 +30,7 @@ class LocalDbService {
     final path = join(await getDatabasesPath(), 'timbrature_offline.db');
     return openDatabase(
       path,
-      version: 14,
+      version: 15,
       onCreate: (db, version) async {
         await _createPunchesTable(db);
         await _createTimeEntriesTable(db);
@@ -95,6 +95,14 @@ class LocalDbService {
         if (oldVersion < 14) {
           // Timbratura Inizia/Termina (07.12.2026).
           await _createClockTables(db);
+        }
+        if (oldVersion == 14) {
+          // Squadra (07.12.2026; prima della 14 le colonne le crea già
+          // _createClockTables): timbrature dei membri sul telefono del
+          // caposquadra e timbrature aperte dal caposquadra sul telefono del collega.
+          for (final column in ['member_no', 'external_resource_no', 'member_name', 'team_id', 'leader_no']) {
+            await db.execute('ALTER TABLE clock_punches ADD COLUMN $column TEXT');
+          }
         }
       },
     );
@@ -211,7 +219,12 @@ class LocalDbService {
         date TEXT NOT NULL,
         start_time TEXT NOT NULL,
         end_time TEXT,
-        status TEXT NOT NULL
+        status TEXT NOT NULL,
+        member_no TEXT,
+        external_resource_no TEXT,
+        member_name TEXT,
+        team_id TEXT,
+        leader_no TEXT
       )
     ''');
     await db.execute('''
@@ -247,6 +260,12 @@ class LocalDbService {
     final rows = await db.query('clock_punches',
         where: 'date = ?', whereArgs: [_dateOnly(date)], orderBy: 'start_time');
     return rows.map(ClockPunch.fromDbMap).toList();
+  }
+
+  Future<ClockPunch?> getClockPunch(String punchId) async {
+    final db = await database;
+    final rows = await db.query('clock_punches', where: 'punch_id = ?', whereArgs: [punchId]);
+    return rows.isEmpty ? null : ClockPunch.fromDbMap(rows.first);
   }
 
   Future<void> deleteClockPunch(String punchId) async {

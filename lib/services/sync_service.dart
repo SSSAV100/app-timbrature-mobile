@@ -2,6 +2,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 
 import '../models/service_action.dart';
 import 'bc_api_service.dart';
+import 'clock_service.dart';
 import 'local_db_service.dart';
 
 /// Coordina l'invio a Business Central di tutto ciò che viene registrato
@@ -28,6 +29,8 @@ class SyncService {
       // Timbrature Inizia/Termina prima di tutto: al Termina BC crea le ore,
       // che devono esserci prima della chiusura dell'intervento.
       await _syncPendingClockEvents();
+      // Squadra: timbrature aperte (o chiuse) dal caposquadra per questo dipendente.
+      await ClockService.refreshFromLeader();
       await _syncPendingPunches();
       // Pause pranzo prima delle ore: BC rifiuta le ore del pomeriggio se
       // c'è già il mattino e manca la pausa.

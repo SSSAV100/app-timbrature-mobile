@@ -8,6 +8,7 @@ import 'core/local_files.dart';
 import 'core/theme.dart';
 import 'services/auth_service.dart';
 import 'services/clock_service.dart';
+import 'services/team_service.dart';
 import 'services/notification_service.dart';
 
 Future<void> main() async {
@@ -23,6 +24,8 @@ Future<void> main() async {
   await GpsGuard.loadCached();
   // Timbratura Inizia/Termina (Setup di BC): ultimo valore noto e regole.
   await ClockService.loadCached();
+  // Squadra: caposquadra sì/no e colleghi, ultimi valori noti.
+  await TeamService.loadCached();
   // Notifiche locali dei promemoria (non chiede permessi qui).
   await NotificationService.init();
 

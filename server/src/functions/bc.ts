@@ -24,6 +24,7 @@ const READ_FILTER: Record<string, ((emp: string, res: string) => string) | null>
   vacationApprovals: null,
   absenceStatuses: (emp) => `employeeNo eq ${odataString(emp)}`,
   clockPunches: (emp) => `employeeNo eq ${odataString(emp)}`,
+  teamMembers: null,
 };
 
 const WRITE_SETS = new Set([

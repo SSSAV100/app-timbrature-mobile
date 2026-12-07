@@ -19,6 +19,7 @@ import '../models/clock_punch.dart';
 import '../models/service_action.dart';
 import '../models/service_assignment.dart';
 import '../services/clock_service.dart';
+import '../services/team_service.dart';
 import '../services/local_db_service.dart';
 import 'signature_pad_screen.dart';
 
@@ -66,6 +67,9 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
   ClockPunch? _openPunch;
   double _closedClockHours = 0;
 
+  /// Squadra: membri con la timbratura aperta, terminati insieme al caposquadra.
+  int _teamOpen = 0;
+
   ServiceAssignment get _a => widget.assignment;
 
   String get _terms {
@@ -109,8 +113,12 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
         .toList();
     final open = punches.where((p) => p.isOpen).lastOrNull;
     final closed = punches.where((p) => !p.isOpen).fold<double>(0, (sum, p) => sum + p.hours());
+    final teamOpen = TeamService.isLeader && open != null && !open.fromLeader
+        ? (await ClockService.openMemberPunches()).length
+        : 0;
     if (!mounted) return;
     setState(() {
+      _teamOpen = teamOpen;
       _todayPunches = punches;
       _openPunch = open;
       _closedClockHours = closed;
@@ -233,7 +241,9 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
         final now = DateTime.now();
         if (open != null) {
           final segment = ((hoursService! - _closedClockHours) * 100).round() / 100;
-          await ClockService.end(open, fix: fix, at: now, hoursService: segment > 0 ? segment : null);
+          // Timbratura aperta dal caposquadra: le ore da fatturare sono le sue.
+          await ClockService.end(open,
+              fix: fix, at: now, hoursService: segment > 0 && !open.fromLeader ? segment : null);
         }
         // Nel rapporto: le ore da fatturare dalla prima timbratura di oggi.
         if (_todayPunches.isNotEmpty && hoursService! > 0) {
@@ -340,7 +350,10 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
             decoration: InputDecoration(
               labelText: 'Ore da fatturare',
               helperText: _openPunch != null
-                  ? 'Da fatturare al cliente. Termina anche la timbratura in corso.'
+                  ? _teamOpen > 0
+                      ? 'Da fatturare al cliente, solo per te. Termina anche la timbratura in corso tua e della '
+                          'squadra ($_teamOpen): per loro BC usa le ore timbrate.'
+                      : 'Da fatturare al cliente. Termina anche la timbratura in corso.'
                   : 'Nessuna timbratura in corso: BC usa le ore timbrate.',
             ),
           ),

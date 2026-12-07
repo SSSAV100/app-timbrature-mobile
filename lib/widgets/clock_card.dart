@@ -18,6 +18,7 @@ import '../services/bc_api_service.dart';
 import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
 import '../services/location_service.dart';
+import '../services/team_service.dart';
 import 'sync_status_dot.dart';
 
 final _hm = DateFormat('HH:mm');
@@ -48,9 +49,18 @@ class ClockActions {
   }
 
   /// Inizia mattino / pomeriggio dalla home: scelta di commessa o intervento.
+  /// Collega con una timbratura aperta dal caposquadra: niente Inizia
+  /// (niente sovrapposizioni). True = bloccato, con il messaggio.
+  static Future<bool> _blocked(BuildContext context) async {
+    final reason = await ClockService.blockedByLeader();
+    if (reason == null) return false;
+    if (context.mounted) _snack(context, reason);
+    return true;
+  }
+
   static Future<void> startWork(BuildContext context, DayPart part) async {
     await runAutoClose(context);
-    if (!context.mounted) return;
+    if (!context.mounted || await _blocked(context) || !context.mounted) return;
     final now = DateTime.now();
     if (part == DayPart.mattino && !now.isBefore(ClockService.morningCloseOn(now))) {
       _snack(context, 'Il mattino si chiude alle ${_hm.format(ClockService.morningCloseOn(now))}: inizia il pomeriggio.');
@@ -77,6 +87,7 @@ class ClockActions {
   /// [fix] già rilevato dal chiamante. False se non si può iniziare.
   static Future<bool> startService(BuildContext context, ServiceAssignment a, GpsFix fix) async {
     await runAutoClose(context);
+    if (!context.mounted || await _blocked(context)) return false;
     final now = DateTime.now();
     final open = await ClockService.openPunch();
     if (open != null && open.isPause) {
@@ -129,7 +140,7 @@ class ClockActions {
   /// Inizia pausa: chiude il lavoro aperto allo stesso momento.
   static Future<void> startPause(BuildContext context) async {
     await runAutoClose(context);
-    if (!context.mounted) return;
+    if (!context.mounted || await _blocked(context) || !context.mounted) return;
     final fix = await GpsGuard.captureForPunch(context);
     if (fix == null) return;
     await ClockService.start(target: ClockTarget.pause, dayPart: null, fix: fix);
@@ -143,6 +154,34 @@ class ClockActions {
     final fix = await GpsGuard.captureForPunch(context);
     if (fix == null) return;
     await ClockService.end(open, fix: fix);
+  }
+
+  /// Squadra: "Termina ora" di un solo membro.
+  static Future<void> endMember(BuildContext context, ClockPunch punch) async {
+    final fix = await GpsGuard.captureForPunch(context);
+    if (fix == null) return;
+    await ClockService.endMember(punch, fix: fix);
+  }
+
+  /// Squadra: scelta dei membri. Se cambia qualcuno mentre si lavora, chi
+  /// entra inizia ora e chi esce termina ora (con il punto GPS).
+  static Future<void> editTeam(BuildContext context) async {
+    final current = await TeamService.todayTeam();
+    if (!context.mounted) return;
+    final team = await TeamPickerSheet.open(context, current);
+    if (team == null || !context.mounted) return;
+    final open = await ClockService.openPunch();
+    final running = await ClockService.openMemberPunches();
+    final keys = team.map((m) => m.key).toSet();
+    final punchesChange = running.any((p) => !keys.contains(p.personKey)) ||
+        (open != null && team.any((m) => !running.any((p) => p.personKey == m.key)));
+    GpsFix? fix;
+    if (punchesChange) {
+      if (!context.mounted) return;
+      fix = await GpsGuard.captureForPunch(context);
+      if (fix == null) return;
+    }
+    await ClockService.changeTeam(team, fix: fix);
   }
 }
 
@@ -160,6 +199,13 @@ class ClockCard extends StatefulWidget {
 class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
   ClockPunch? _open;
   List<ClockPunch> _today = [];
+
+  /// Squadra (caposquadra): membri scelti oggi e loro timbrature aperte.
+  List<TeamMember> _team = [];
+  List<ClockPunch> _memberOpen = [];
+
+  /// Chiusure automatiche di oggi dei membri della squadra.
+  List<ClockPunch> _memberAutoClosed = [];
   Timer? _timer;
   bool _busy = false;
 
@@ -168,7 +214,8 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     ClockService.changes.addListener(_load);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+    TeamService.changes.addListener(_load);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _check(refresh: true));
     _timer = Timer.periodic(const Duration(minutes: 1), (_) {
       // Solo con la home in primo piano.
       if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) _check();
@@ -179,28 +226,43 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     ClockService.changes.removeListener(_load);
+    TeamService.changes.removeListener(_load);
     _timer?.cancel();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _check();
+    if (state == AppLifecycleState.resumed) _check(refresh: true);
   }
 
-  Future<void> _check() async {
+  /// [refresh]: rilegge anche da BC le timbrature aperte dal caposquadra
+  /// (apertura della home e ritorno nell'app).
+  Future<void> _check({bool refresh = false}) async {
     if (!mounted) return;
+    // In parallelo: se arriva qualcosa, ClockService.changes ricarica la scheda.
+    if (refresh) ClockService.refreshFromLeader();
     await ClockActions.runAutoClose(context);
     await _load();
   }
 
   Future<void> _load() async {
+    final now = DateTime.now();
     final open = await ClockService.openPunch();
-    final today = await ClockService.punchesFor(DateTime.now());
+    final today = await ClockService.punchesFor(now);
+    final leader = TeamService.isLeader;
+    final team = leader ? await TeamService.todayTeam() : <TeamMember>[];
+    final memberOpen = await ClockService.openMemberPunches();
+    final memberAutoClosed = (await ClockService.allPunchesFor(now))
+        .where((p) => p.isMember && p.status == ClockStatus.autoClosed)
+        .toList();
     if (mounted) {
       setState(() {
         _open = open;
         _today = today;
+        _team = team;
+        _memberOpen = memberOpen;
+        _memberAutoClosed = memberAutoClosed;
       });
     }
   }
@@ -224,7 +286,32 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
     final autoClosed = _today.where((p) => p.status == ClockStatus.autoClosed).toList();
 
     final Widget body;
-    if (open == null) {
+    if (open != null && open.fromLeader) {
+      // Collega: timbratura aperta dal caposquadra, si può solo terminare.
+      final target = open.isPause ? 'pausa' : (open.target.label.isEmpty ? open.source.label : open.target.label);
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${open.partLabel} in corso dalle ${_hm.format(open.startAt)}',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+          Text(
+            'Timbratura aperta dal caposquadra ${TeamService.nameFor(open.leaderNo!)} su $target',
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          FilledButton.icon(
+            onPressed: _busy ? null : () => _run(() => ClockActions.endOpen(context)),
+            icon: const Icon(Icons.stop_circle_outlined, size: 18),
+            label: const Text('Termina'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+          ),
+        ],
+      );
+    } else if (open == null) {
       final morningOver = !now.isBefore(morningClose);
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -329,7 +416,11 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
           ]),
           const SizedBox(height: 8),
           body,
-          for (final p in autoClosed) ...[
+          if (TeamService.isLeader || _memberOpen.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _buildTeam(),
+          ],
+          for (final p in [...autoClosed, ..._memberAutoClosed]) ...[
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(10),
@@ -349,11 +440,181 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
     );
   }
 
+  /// Squadra: chi c'è oggi, Modifica, e le timbrature aperte dei membri
+  /// con "Termina ora".
+  Widget _buildTeam() {
+    final names = _team.map((m) => m.displayName).join(', ');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            const Icon(Icons.groups_outlined, size: 18, color: AppColors.textSecondary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                _team.isEmpty ? 'Squadra: solo tu' : 'Squadra: $names',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (TeamService.isLeader)
+              TextButton(
+                onPressed: _busy ? null : () => _run(() => ClockActions.editTeam(context)),
+                child: const Text('Squadra'),
+              ),
+          ]),
+          for (final p in _memberOpen)
+            Row(children: [
+              const SizedBox(width: 24),
+              Expanded(
+                child: Text(
+                  '${p.memberName ?? p.memberNo ?? p.externalResourceNo}'
+                  '${p.isExternal ? ' (esterno)' : ''} · ${p.partLabel.toLowerCase()} dalle ${_hm.format(p.startAt)}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+              ),
+              TextButton(
+                onPressed: _busy ? null : () => _run(() => ClockActions.endMember(context, p)),
+                style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+                child: const Text('Termina ora'),
+              ),
+            ]),
+          if (TeamService.isLeader && _team.any((m) => m.external))
+            const Padding(
+              padding: EdgeInsets.only(left: 24, top: 2),
+              child: Text('Gli esterni non timbrano la pausa: all\'Inizia pausa il loro lavoro si chiude.',
+                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// "Mattino 07:00–12:00, Pausa 12:00–13:00".
   String _summary() => _today
       .where((p) => p.endAt != null)
       .map((p) => '${p.partLabel} ${_hm.format(p.startAt)}–${_hm.format(p.endAt!)}')
       .join(', ');
+}
+
+/// Squadra: scelta dei colleghi e, a parte, degli esterni.
+class TeamPickerSheet extends StatefulWidget {
+  final List<TeamMember> selected;
+  const TeamPickerSheet({super.key, required this.selected});
+
+  static Future<List<TeamMember>?> open(BuildContext context, List<TeamMember> selected) =>
+      showModalBottomSheet<List<TeamMember>>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: AppColors.surface,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+        builder: (_) => TeamPickerSheet(selected: selected),
+      );
+
+  @override
+  State<TeamPickerSheet> createState() => _TeamPickerSheetState();
+}
+
+class _TeamPickerSheetState extends State<TeamPickerSheet> {
+  bool _loading = true;
+  List<TeamMember> _all = [];
+  late final Set<String> _keys = widget.selected.map((m) => m.key).toSet();
+
+  @override
+  void initState() {
+    super.initState();
+    _all = TeamService.selectable;
+    _loading = _all.isEmpty;
+    TeamService.refreshMembers().then((list) {
+      if (mounted) {
+        setState(() {
+          _all = list;
+          _loading = false;
+        });
+      }
+    });
+  }
+
+  Widget _tile(TeamMember m) => CheckboxListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        value: _keys.contains(m.key),
+        title: Text(m.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(m.memberNo, style: const TextStyle(fontSize: 11)),
+        onChanged: (v) => setState(() => v == true ? _keys.add(m.key) : _keys.remove(m.key)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final internals = _all.where((m) => !m.external).toList();
+    final externals = _all.where((m) => m.external).toList();
+    // Anche chi era stato scelto ma non c'è più nell'elenco (copia locale vecchia).
+    final known = _all.map((m) => m.key).toSet();
+    final missing = widget.selected.where((m) => !known.contains(m.key)).toList();
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Squadra di oggi', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              const Text(
+                'Inizia, Termina e pausa valgono per tutta la squadra. Chi aggiungi mentre lavori inizia ora.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: _loading
+                    ? const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+                    : ListView(
+                        shrinkWrap: true,
+                        children: [
+                          if (internals.isEmpty && externals.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Text('Nessun collega disponibile: verifica la connessione.',
+                                  style: TextStyle(fontSize: 13, color: Colors.orange)),
+                            ),
+                          if (internals.isNotEmpty) ...[
+                            const Text('Colleghi', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            for (final m in internals) _tile(m),
+                          ],
+                          if (externals.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            const Text('Esterni', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            for (final m in externals) _tile(m),
+                          ],
+                          for (final m in missing) _tile(m),
+                        ],
+                      ),
+              ),
+              const SizedBox(height: 8),
+              ElevatedButton.icon(
+                onPressed: () {
+                  final all = [..._all, ...missing];
+                  Navigator.of(context).pop(all.where((m) => _keys.contains(m.key)).toList());
+                },
+                icon: const Icon(Icons.check),
+                label: Text(_keys.isEmpty ? 'Solo io' : 'Conferma (${_keys.length})'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Scelta fatta nel pannello Inizia: commessa/attività o intervento.
@@ -627,7 +888,8 @@ class _ClockPunchListState extends State<ClockPunchList> {
   }
 
   Future<void> _load() async {
-    final punches = await ClockService.punchesFor(widget.date);
+    // Anche le timbrature dei membri della squadra (caposquadra), per vederne l'invio.
+    final punches = await ClockService.allPunchesFor(widget.date);
     final rows = <(ClockPunch, List<ClockEvent>)>[];
     for (final p in punches) {
       rows.add((p, await LocalDbService.instance.getClockEventsFor(p.punchId)));
@@ -677,6 +939,12 @@ class _ClockPunchListState extends State<ClockPunchList> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (p.isMember)
+                  Text('${p.memberName ?? p.memberNo ?? p.externalResourceNo}${p.isExternal ? ' (esterno)' : ''}',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary)),
+                if (p.fromLeader)
+                  Text('Aperta dal caposquadra ${TeamService.nameFor(p.leaderNo!)}',
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                 Text('${p.partLabel} $range', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
                 if (!p.isPause && p.target.label.isNotEmpty)
                   Text(p.target.label,

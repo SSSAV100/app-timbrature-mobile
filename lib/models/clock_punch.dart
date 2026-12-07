@@ -61,6 +61,22 @@ class ClockPunch {
   DateTime? endAt;
   ClockStatus status;
 
+  /// Squadra (07.12.2026), sul telefono del caposquadra: timbratura di un
+  /// collega (numero dipendente SwissSalary) o di un esterno (risorsa BC).
+  /// Tutti e due null = timbratura di chi usa il telefono.
+  final String? memberNo;
+  final String? externalResourceNo;
+
+  /// Nome del collega / esterno, per l'app.
+  final String? memberName;
+
+  /// Guid comune alle timbrature della squadra iniziate insieme.
+  final String? teamId;
+
+  /// Sul telefono del collega: timbratura aperta dal caposquadra (numero
+  /// dipendente), letta da BC. Si può solo terminare.
+  final String? leaderNo;
+
   ClockPunch({
     required this.punchId,
     required this.target,
@@ -68,11 +84,34 @@ class ClockPunch {
     required this.startAt,
     this.endAt,
     this.status = ClockStatus.open,
+    this.memberNo,
+    this.externalResourceNo,
+    this.memberName,
+    this.teamId,
+    this.leaderNo,
   });
 
   ClockSource get source => target.source;
   bool get isOpen => status == ClockStatus.open;
   bool get isPause => source == ClockSource.pausa;
+
+  /// Timbratura di chi usa il telefono (non di un membro della squadra).
+  bool get isMine => memberNo == null && externalResourceNo == null;
+
+  /// Timbratura di un membro della squadra (sul telefono del caposquadra).
+  bool get isMember => !isMine;
+  bool get isExternal => externalResourceNo != null;
+
+  /// Aperta dal caposquadra per chi usa il telefono.
+  bool get fromLeader => leaderNo != null;
+
+  /// Chiave della persona: "" per sé, "E:<risorsa>" per un esterno,
+  /// "I:<dipendente>" per un collega.
+  String get personKey => externalResourceNo != null
+      ? 'E:$externalResourceNo'
+      : memberNo != null
+          ? 'I:$memberNo'
+          : '';
 
   /// Ore del segmento (fino ad [until] se ancora aperto), al centesimo.
   double hours([DateTime? until]) {
@@ -101,6 +140,11 @@ class ClockPunch {
         'start_time': _time.format(startAt),
         'end_time': endAt == null ? null : _time.format(endAt!),
         'status': status.name,
+        'member_no': memberNo,
+        'external_resource_no': externalResourceNo,
+        'member_name': memberName,
+        'team_id': teamId,
+        'leader_no': leaderNo,
       };
 
   factory ClockPunch.fromDbMap(Map<String, dynamic> map) {
@@ -121,6 +165,11 @@ class ClockPunch {
       startAt: start,
       endAt: endTime == null ? null : DateTime.parse('${date}T$endTime'),
       status: ClockStatus.values.byName(map['status'] as String),
+      memberNo: map['member_no'] as String?,
+      externalResourceNo: map['external_resource_no'] as String?,
+      memberName: map['member_name'] as String?,
+      teamId: map['team_id'] as String?,
+      leaderNo: map['leader_no'] as String?,
     );
   }
 }

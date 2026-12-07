@@ -40,6 +40,10 @@ class AppUser {
   /// ore minime di pausa pranzo (null = valori predefiniti).
   final String? clockRules;
 
+  /// Squadra (07.12.2026): può timbrare per colleghi ed esterni (Setup
+  /// "Squadre" attiva e caposquadra).
+  final bool canClockForOthers;
+
   /// Ultimo profilo letto da BC (home), per i controlli delle altre schermate.
   static AppUser? current;
 
@@ -57,6 +61,7 @@ class AppUser {
     this.gpsRequired = false,
     this.clockMode = false,
     this.clockRules,
+    this.canClockForOthers = false,
   });
 
   bool get hasServiceModule => modules.contains('service');
@@ -114,6 +119,7 @@ class AppUser {
       gpsRequired: json['gpsRequired'] as bool? ?? false,
       clockMode: json['clockMode'] as bool? ?? false,
       clockRules: json['clockRules'] as String?,
+      canClockForOthers: json['canClockForOthers'] as bool? ?? false,
     );
   }
 }
