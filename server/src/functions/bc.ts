@@ -23,6 +23,7 @@ const READ_FILTER: Record<string, ((emp: string, res: string) => string) | null>
   vacationApprovers: null,
   vacationApprovals: null,
   absenceStatuses: (emp) => `employeeNo eq ${odataString(emp)}`,
+  clockPunches: (emp) => `employeeNo eq ${odataString(emp)}`,
 };
 
 const WRITE_SETS = new Set([
@@ -39,6 +40,7 @@ const WRITE_SETS = new Set([
   'projectAttachments',
   'lunchBreaks',
   'projectReportLabor',
+  'clockPunches',
 ]);
 
 export async function bcProxy(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
