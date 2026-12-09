@@ -458,10 +458,25 @@ class BcApiService {
   void _throwIfNotOk(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw BcApiException(
-        'Errore Business Central (${response.statusCode}): ${response.body}',
+        'Errore Business Central: ${_readableError(response)}',
         statusCode: response.statusCode,
       );
     }
+  }
+
+  /// Solo il testo dell'errore (09.12.2026): BC risponde {"error":{"code","message"}} con in
+  /// coda "CorrelationId: …"; il server di login {"error":"…"}. Altrimenti il corpo, accorciato.
+  static String _readableError(http.Response response) {
+    String? text;
+    try {
+      final error = (jsonDecode(response.body) as Map<String, dynamic>)['error'];
+      text = error is Map ? error['message'] as String? : error as String?;
+    } catch (_) {
+      text = null;
+    }
+    text = (text ?? response.body).replaceAll(RegExp(r'\s*CorrelationId:.*$', dotAll: true), '').trim();
+    if (text.isEmpty) return 'codice ${response.statusCode}';
+    return text.length > 300 ? '${text.substring(0, 300)}…' : text;
   }
 }
 
