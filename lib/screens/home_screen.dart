@@ -128,21 +128,80 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// e i ruoli vengono ricontrollati ad ogni apertura dell'app.
   Future<void> _signOut() async {
     await SyncService.instance.syncAll();
-    final unsent = await LocalDbService.instance.countUnsent();
+    final unsent = await LocalDbService.instance.listUnsent();
     if (!mounted) return;
-    if (unsent > 0) {
-      await showDialog<void>(
+    if (unsent.isNotEmpty) {
+      // Avviso con l'elenco (e l'errore di BC) e "Esci comunque" con seconda conferma
+      // (09.12.2026): una registrazione rifiutata da BC non deve bloccare per sempre l'uscita.
+      final leave = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Dati non ancora inviati'),
-          content: Text(
-            'Sul telefono ci sono $unsent registrazioni non ancora arrivate in Business Central. '
-            'Collegati alla rete e attendi l\'invio (o correggi quelle in errore) prima di uscire, '
-            'altrimenti andrebbero perse.',
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Text(
+                  unsent.length == 1
+                      ? 'Questa registrazione non è ancora arrivata in Business Central:'
+                      : 'Queste ${unsent.length} registrazioni non sono ancora arrivate in Business Central:',
+                ),
+                const SizedBox(height: 12),
+                for (final item in unsent)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text(
+                          item.error ?? 'In attesa di rete',
+                          style: TextStyle(color: item.error != null ? Theme.of(ctx).colorScheme.error : null),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Collegati alla rete e attendi l\'invio, oppure correggi o elimina quelle in errore. '
+                  'Se esci adesso andranno perse.',
+                ),
+              ],
+            ),
           ),
-          actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: TextButton.styleFrom(foregroundColor: Theme.of(ctx).colorScheme.error),
+              child: const Text('Esci comunque'),
+            ),
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Resta')),
+          ],
         ),
       );
+      if (leave != true || !mounted) return;
+      final sure = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Perdere i dati?'),
+          content: Text(
+            unsent.length == 1
+                ? 'La registrazione non inviata verrà cancellata dal telefono e non arriverà mai in Business Central.'
+                : 'Le ${unsent.length} registrazioni non inviate verranno cancellate dal telefono e non arriveranno mai in Business Central.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Annulla')),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+              child: const Text('Esci e perdi i dati'),
+            ),
+          ],
+        ),
+      );
+      if (sure != true || !mounted) return;
+      await _finishSignOut();
       return;
     }
     final confirm = await showDialog<bool>(
@@ -157,6 +216,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
     if (confirm != true) return;
+    await _finishSignOut();
+  }
+
+  Future<void> _finishSignOut() async {
     await AuthService.instance.signOut();
     await NotificationService.cancelOpenPunch();
     await LocalDbService.instance.clearAll();

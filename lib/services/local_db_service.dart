@@ -722,6 +722,43 @@ class LocalDbService {
     return results.fold<int>(0, (sum, list) => sum + list.length);
   }
 
+  /// Elenco leggibile di ciò che non è ancora arrivato in BC, con l'errore di BC se
+  /// rifiutato: mostrato all'uscita, così l'utente sa cosa perderebbe (09.12.2026).
+  Future<List<UnsentItem>> listUnsent() async {
+    String d(DateTime t) => '${t.day.toString().padLeft(2, '0')}.${t.month.toString().padLeft(2, '0')}.${t.year}';
+    String? err(SyncStatus s, String? e) => s == SyncStatus.failed ? (e ?? 'Errore di invio') : null;
+    final items = <UnsentItem>[];
+    for (final e in await getPendingClockEvents()) {
+      final punch = await getClockPunch(e.punchId);
+      final action = e.isStart ? 'Inizia' : 'Termina';
+      final who = punch?.memberName != null ? '${punch!.memberName}: ' : '';
+      final date = DateTime.tryParse(e.payload['date'] as String? ?? '');
+      final time = (e.payload['punchTime'] as String? ?? '');
+      final when = [if (date != null) d(date), if (time.length >= 5) time.substring(0, 5)].join(' ');
+      items.add(UnsentItem('Timbratura $action $who${punch?.target.label ?? ''} $when'.trim(), err(e.status, e.errorMessage)));
+    }
+    for (final e in await getPendingTimeEntries()) {
+      items.add(UnsentItem('Ore progetto ${d(e.date)} ${e.startTime ?? ''}-${e.endTime ?? ''} (${e.hoursWorked} h)',
+          err(e.status, e.errorMessage)));
+    }
+    for (final e in await getPendingPunches()) {
+      items.add(UnsentItem('Timbratura ${d(e.timestamp)}', err(e.status, e.errorMessage)));
+    }
+    for (final e in await getPendingAssenze()) {
+      items.add(UnsentItem('Assenza (${e.type.name}) dal ${d(e.startDate)} al ${d(e.endDate)}', err(e.status, e.errorMessage)));
+    }
+    for (final e in await getPendingServiceActions()) {
+      items.add(UnsentItem('Intervento ${e.orderNo} (${e.kind.name}) del ${d(e.createdAt)}', err(e.status, e.errorMessage)));
+    }
+    for (final e in await getPendingNoteSpese()) {
+      items.add(UnsentItem('Nota spese ${d(e.date)} (${e.amountChf} CHF)', err(e.status, e.errorMessage)));
+    }
+    for (final e in await getPendingApprovalDecisions()) {
+      items.add(UnsentItem('Decisione di approvazione (${e.decision.name})', err(e.status, e.errorMessage)));
+    }
+    return items;
+  }
+
   /// All'uscita: lo storico locale è del dipendente che esce, non deve
   /// vederlo chi entra dopo sullo stesso telefono.
   Future<void> clearAll() async {
@@ -730,4 +767,12 @@ class LocalDbService {
       await db.delete(table);
     }
   }
+}
+
+/// Una registrazione non ancora in BC, per l'avviso all'uscita. [error] = messaggio di BC
+/// se è stata rifiutata, null se è solo in attesa di rete.
+class UnsentItem {
+  final String title;
+  final String? error;
+  const UnsentItem(this.title, this.error);
 }
