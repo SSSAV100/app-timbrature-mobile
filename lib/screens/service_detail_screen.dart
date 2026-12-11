@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
@@ -6,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../core/day_parts.dart';
 import '../core/service_markup.dart';
 import '../core/gps_guard.dart';
+import '../core/local_files.dart';
 import '../core/theme.dart';
 import '../core/work_time.dart';
 import '../models/clock_punch.dart';
@@ -158,36 +162,30 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   }
 
   Future<void> _reschedule() async {
-    final controller = TextEditingController();
-    final note = await showDialog<String>(
+    final result = await showModalBottomSheet<_RescheduleResult>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Termina e riprogramma'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 3,
-          decoration: const InputDecoration(labelText: 'Motivo (es. manca un pezzo, cliente assente)'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annulla')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Conferma'),
-          ),
-        ],
-      ),
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => _RescheduleSheet(orderNo: _a.orderNo),
     );
-    if (note == null) return;
-    if (note.isEmpty) {
-      _snack('Indica il motivo: l\'ufficio lo vede per riprogrammare.');
-      return;
+    if (result == null || !mounted) return;
+    // GPS prima delle foto: con "GPS obbligatorio" senza posizione non parte niente.
+    final fix = await GpsGuard.captureForPunch(context);
+    if (fix == null) return;
+    // Foto (11.12.2026): allegati dell'ordine, come quelle del Termina intervento;
+    // in coda prima dell'evento, così l'ufficio le trova quando vede la riprogrammazione.
+    final stamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+    for (var i = 0; i < result.photoPaths.length; i++) {
+      await _queue(ServiceActionKind.attachment, {'fileName': 'riprogramma_foto_${i + 1}_$stamp.jpg'},
+          filePath: result.photoPaths[i]);
     }
+    final photos = result.photoPaths.length;
     await _queue(ServiceActionKind.event, {
       'eventType': 'reschedule',
       'occurredAt': DateTime.now().toUtc().toIso8601String(),
-      'note': note,
-    });
+      'note': photos == 0 ? result.note : '${result.note} ($photos ${photos == 1 ? 'foto allegata' : 'foto allegate'})',
+    }, gps: fix);
   }
 
   Future<void> _addHours() async {
@@ -232,8 +230,6 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
     await LocalDbService.instance.deleteServiceAction(action.localId);
     await _loadActions();
   }
-
-  void _snack(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _openMaps() async {
     final query = Uri.encodeComponent(_a.fullAddress);
@@ -630,6 +626,138 @@ class _HoursSheetState extends State<_HoursSheet> {
                 ),
               ),
             SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _save, child: const Text('Aggiungi'))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RescheduleResult {
+  final String note;
+  final List<String> photoPaths;
+  const _RescheduleResult(this.note, this.photoPaths);
+}
+
+/// Termina e riprogramma: motivo obbligatorio e foto facoltative (11.12.2026).
+class _RescheduleSheet extends StatefulWidget {
+  final String orderNo;
+  const _RescheduleSheet({required this.orderNo});
+
+  @override
+  State<_RescheduleSheet> createState() => _RescheduleSheetState();
+}
+
+class _RescheduleSheetState extends State<_RescheduleSheet> {
+  final _controller = TextEditingController();
+  final _picker = ImagePicker();
+  final _photos = <String>[];
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addPhoto(ImageSource source) async {
+    final picked = await _picker.pickImage(source: source, imageQuality: 80, maxWidth: 1920);
+    if (picked == null) return;
+    final path = await LocalFiles.copyToPermanentStorage(
+        picked.path, 'riprogramma_${widget.orderNo}_${DateTime.now().millisecondsSinceEpoch}.jpg');
+    if (mounted) setState(() => _photos.add(path));
+  }
+
+  void _confirm() {
+    final note = _controller.text.trim();
+    if (note.isEmpty) {
+      setState(() => _error = 'Indica il motivo: l\'ufficio lo vede per riprogrammare.');
+      return;
+    }
+    Navigator.pop(context, _RescheduleResult(note, List.of(_photos)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Termina e riprogramma', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              maxLines: 3,
+              decoration: InputDecoration(
+                labelText: 'Motivo (es. manca un pezzo, cliente assente)',
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _addPhoto(ImageSource.camera),
+                  icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                  label: const Text('Scatta foto'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _addPhoto(ImageSource.gallery),
+                  icon: const Icon(Icons.photo_library_outlined, size: 18),
+                  label: const Text('Galleria'),
+                ),
+              ),
+            ]),
+            if (_photos.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 80,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _photos.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => Stack(children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.file(File(_photos[i]), width: 80, height: 80, fit: BoxFit.cover),
+                    ),
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: GestureDetector(
+                        onTap: () => setState(() => _photos.removeAt(i)),
+                        child: Container(
+                          decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                          padding: const EdgeInsets.all(2),
+                          child: const Icon(Icons.close, size: 16, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(
+                child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annulla')),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _confirm,
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+                  child: const Text('Conferma'),
+                ),
+              ),
+            ]),
           ],
         ),
       ),
