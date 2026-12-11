@@ -66,9 +66,9 @@ class ClockActions {
       _snack(context, 'Il mattino si chiude alle ${_hm.format(ClockService.morningCloseOn(now))}: inizia il pomeriggio.');
       return;
     }
-    // Dopo la pausa pranzo è pomeriggio (11.12.2026).
-    if (part == DayPart.mattino && await ClockService.hadPauseToday(now)) {
-      if (context.mounted) _snack(context, 'Dopo la pausa pranzo inizia il pomeriggio.');
+    // Dopo la pausa pranzo, o senza mattino dopo l'inizio del pomeriggio, è pomeriggio (11.12.2026).
+    if (part == DayPart.mattino && await ClockService.morningOver(now)) {
+      if (context.mounted) _snack(context, 'A quest\'ora inizia il pomeriggio.');
       return;
     }
     if (part == DayPart.pomeriggio) {
@@ -211,6 +211,7 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
 
   /// Chiusure automatiche di oggi dei membri della squadra.
   List<ClockPunch> _memberAutoClosed = [];
+  bool _morningOver = false;
   Timer? _timer;
   bool _busy = false;
 
@@ -258,6 +259,7 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
     final leader = TeamService.isLeader;
     final team = leader ? await TeamService.todayTeam() : <TeamMember>[];
     final memberOpen = await ClockService.openMemberPunches();
+    final morningOver = await ClockService.morningOver(now);
     final memberAutoClosed = (await ClockService.allPunchesFor(now))
         .where((p) => p.isMember && p.status == ClockStatus.autoClosed)
         .toList();
@@ -268,6 +270,7 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
         _team = team;
         _memberOpen = memberOpen;
         _memberAutoClosed = memberAutoClosed;
+        _morningOver = morningOver;
       });
     }
   }
@@ -317,8 +320,9 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
         ],
       );
     } else if (open == null) {
-      // Mattino finito: chiusura del mattino passata o pausa pranzo già fatta.
-      final morningOver = !now.isBefore(morningClose) || _today.any((p) => p.isPause);
+      // Mattino finito: chiusura del mattino passata, pausa pranzo già fatta o, senza mattino,
+      // già l'ora di inizio del pomeriggio (ClockService.morningOver, calcolato in _load).
+      final morningOver = _morningOver || !now.isBefore(morningClose) || _today.any((p) => p.isPause);
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

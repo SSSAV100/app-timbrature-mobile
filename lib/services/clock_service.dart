@@ -145,8 +145,6 @@ class ClockService {
     return (await DayPlan.load(day)).lunch != null;
   }
 
-  /// Pausa pranzo già timbrata (o inserita) oggi: da lì in poi è pomeriggio.
-  static Future<bool> hadPauseToday(DateTime now) async => _hasPause(now, await punchesFor(now));
 
   /// Motivo per cui il pomeriggio non può iniziare (null = si può).
   static Future<String?> checkAfternoonStart(DateTime now) async {
@@ -162,10 +160,20 @@ class ClockService {
   /// non c'è ancora stata, altrimenti pomeriggio.
   static Future<DayPart> automaticPart(DateTime now) async {
     final punches = await punchesFor(now);
-    final morningOver = !now.isBefore(morningCloseOn(now)) ||
-        punches.any((p) => p.dayPart == DayPart.mattino && p.status == ClockStatus.autoClosed) ||
-        await _hasPause(now, punches);
-    return morningOver ? DayPart.pomeriggio : DayPart.mattino;
+    final over = await morningOver(now) ||
+        punches.any((p) => p.dayPart == DayPart.mattino && p.status == ClockStatus.autoClosed);
+    return over ? DayPart.pomeriggio : DayPart.mattino;
+  }
+
+  /// Non si può più iniziare il mattino: chiusura del mattino passata, pausa pranzo già fatta,
+  /// oppure (11.12.2026) nessun lavoro di mattino e già l'ora di inizio del pomeriggio della
+  /// Setup (13:00): chi comincia la giornata alle 14:00 lavora di pomeriggio. Chi ha iniziato
+  /// il mattino resta nel mattino (conta l'Inizia).
+  static Future<bool> morningOver(DateTime now) async {
+    final punches = await punchesFor(now);
+    if (!now.isBefore(morningCloseOn(now))) return true;
+    if (await _hasPause(now, punches)) return true;
+    return !now.isBefore(_at(now, DayRules.current.afternoonEarliestStart)) && !await _hasMorningWork(now, punches);
   }
 
   /// Ultimo bersaglio di lavoro timbrato oggi (per preselezionarlo).
