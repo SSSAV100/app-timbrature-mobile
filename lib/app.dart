@@ -5,6 +5,7 @@ import 'core/theme.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/auth_service.dart';
+import 'widgets/tablet_frame.dart';
 
 class TimbratureApp extends StatelessWidget {
   const TimbratureApp({super.key});
@@ -19,6 +20,7 @@ class TimbratureApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         home: const _StartupGate(),
+        builder: (context, child) => TabletFrame(child: child ?? const SizedBox()),
       ),
     );
   }
