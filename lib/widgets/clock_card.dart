@@ -66,6 +66,11 @@ class ClockActions {
       _snack(context, 'Il mattino si chiude alle ${_hm.format(ClockService.morningCloseOn(now))}: inizia il pomeriggio.');
       return;
     }
+    // Dopo la pausa pranzo è pomeriggio (11.12.2026).
+    if (part == DayPart.mattino && await ClockService.hadPauseToday(now)) {
+      if (context.mounted) _snack(context, 'Dopo la pausa pranzo inizia il pomeriggio.');
+      return;
+    }
     if (part == DayPart.pomeriggio) {
       final error = await ClockService.checkAfternoonStart(now);
       if (error != null) {
@@ -312,7 +317,8 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
         ],
       );
     } else if (open == null) {
-      final morningOver = !now.isBefore(morningClose);
+      // Mattino finito: chiusura del mattino passata o pausa pranzo già fatta.
+      final morningOver = !now.isBefore(morningClose) || _today.any((p) => p.isPause);
       body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

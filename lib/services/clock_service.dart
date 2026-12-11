@@ -145,6 +145,9 @@ class ClockService {
     return (await DayPlan.load(day)).lunch != null;
   }
 
+  /// Pausa pranzo già timbrata (o inserita) oggi: da lì in poi è pomeriggio.
+  static Future<bool> hadPauseToday(DateTime now) async => _hasPause(now, await punchesFor(now));
+
   /// Motivo per cui il pomeriggio non può iniziare (null = si può).
   static Future<String?> checkAfternoonStart(DateTime now) async {
     final punches = await punchesFor(now);
