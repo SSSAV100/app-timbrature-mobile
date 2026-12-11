@@ -19,6 +19,7 @@ import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
 import '../services/location_service.dart';
 import '../services/team_service.dart';
+import 'big_button.dart';
 import 'sync_status_dot.dart';
 
 final _hm = DateFormat('HH:mm');
@@ -311,11 +312,11 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
             style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 10),
-          FilledButton.icon(
+          BigButton(
             onPressed: _busy ? null : () => _run(() => ClockActions.endOpen(context)),
-            icon: const Icon(Icons.stop_circle_outlined, size: 18),
-            label: const Text('Termina'),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            icon: Icons.stop_circle_outlined,
+            label: 'Termina',
+            color: AppColors.danger,
           ),
         ],
       );
@@ -333,28 +334,29 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
           const SizedBox(height: 10),
           Row(children: [
             Expanded(
-              child: FilledButton.icon(
+              child: BigButton(
                 onPressed: _busy || morningOver
                     ? null
                     : () => _run(() => ClockActions.startWork(context, DayPart.mattino)),
-                icon: const Icon(Icons.wb_sunny_outlined, size: 18),
-                label: const Text('Inizia mattino'),
+                icon: Icons.wb_sunny_outlined,
+                label: 'Inizia mattino',
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             Expanded(
-              child: FilledButton.icon(
+              child: BigButton(
                 onPressed: _busy ? null : () => _run(() => ClockActions.startWork(context, DayPart.pomeriggio)),
-                icon: const Icon(Icons.wb_twilight, size: 18),
-                label: const Text('Inizia pomeriggio'),
+                icon: Icons.wb_twilight,
+                label: 'Inizia pomeriggio',
               ),
             ),
           ]),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
+          const SizedBox(height: 10),
+          BigButton(
             onPressed: _busy ? null : () => _run(() => ClockActions.startPause(context)),
-            icon: const Icon(Icons.restaurant_outlined, size: 18),
-            label: const Text('Inizia pausa'),
+            icon: Icons.restaurant_outlined,
+            label: 'Inizia pausa',
+            secondary: true,
           ),
         ],
       );
@@ -365,10 +367,10 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
           Text('Pausa dalle ${_hm.format(open.startAt)}',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           const SizedBox(height: 10),
-          FilledButton.icon(
+          BigButton(
             onPressed: _busy ? null : () => _run(() => ClockActions.endOpen(context)),
-            icon: const Icon(Icons.stop_circle_outlined, size: 18),
-            label: const Text('Fine pausa'),
+            icon: Icons.stop_circle_outlined,
+            label: 'Fine pausa',
           ),
         ],
       );
@@ -386,24 +388,19 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
           const SizedBox(height: 10),
-          Row(children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: _busy ? null : () => _run(() => ClockActions.endOpen(context)),
-                icon: const Icon(Icons.stop_circle_outlined, size: 18),
-                label: const Text('Termina'),
-                style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _busy ? null : () => _run(() => ClockActions.startPause(context)),
-                icon: const Icon(Icons.restaurant_outlined, size: 18),
-                label: const Text('Inizia pausa'),
-              ),
-            ),
-          ]),
+          BigButton(
+            onPressed: _busy ? null : () => _run(() => ClockActions.endOpen(context)),
+            icon: Icons.stop_circle_outlined,
+            label: 'Termina',
+            color: AppColors.danger,
+          ),
+          const SizedBox(height: 10),
+          BigButton(
+            onPressed: _busy ? null : () => _run(() => ClockActions.startPause(context)),
+            icon: Icons.restaurant_outlined,
+            label: 'Inizia pausa',
+            secondary: true,
+          ),
         ],
       );
     }

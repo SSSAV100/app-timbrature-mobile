@@ -20,6 +20,7 @@ import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
 import '../services/location_service.dart';
 import '../services/sync_service.dart';
+import '../widgets/big_button.dart';
 import '../widgets/clock_card.dart';
 import '../widgets/material_sheet.dart';
 import '../widgets/sync_status_dot.dart';
@@ -341,37 +342,43 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
                   ],
                 ),
               ),
+            // Inizia / Termina grandi (richiesta del cliente, 11.12.2026), Ore e Materiale sotto.
+            if (clockMode && !isFinished && _openPunch == null)
+              BigButton(onPressed: _startClock, icon: Icons.play_arrow, label: 'Inizia')
+            else if (!clockMode && (state == ServiceState.toDo || state == ServiceState.reschedule))
+              BigButton(onPressed: _startWithTime, icon: Icons.play_arrow, label: 'Inizia'),
+            if (!isFinished) ...[
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                  child: BigButton(
+                    onPressed: _finish,
+                    icon: Icons.check_circle_outline,
+                    label: 'Termina',
+                    color: AppColors.success,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: BigButton(
+                    onPressed: _reschedule,
+                    icon: Icons.event_repeat,
+                    label: 'Termina e riprogramma',
+                    color: AppColors.danger,
+                  ),
+                ),
+              ]),
+            ],
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                // Con la timbratura si può riprendere un intervento già in
-                // corso (es. dopo la pausa): Inizia finché non è timbrato.
-                if (clockMode && !isFinished && _openPunch == null)
-                  FilledButton.icon(
-                      onPressed: _startClock, icon: const Icon(Icons.play_arrow), label: const Text('Inizia'))
-                else if (!clockMode && (state == ServiceState.toDo || state == ServiceState.reschedule))
-                  FilledButton.icon(
-                      onPressed: _startWithTime, icon: const Icon(Icons.play_arrow), label: const Text('Inizia')),
                 // Con la timbratura le ore vengono da Inizia/Termina.
                 if (!clockMode)
                   OutlinedButton.icon(onPressed: _addHours, icon: const Icon(Icons.schedule), label: const Text('Ore')),
                 OutlinedButton.icon(
                     onPressed: _addMaterial, icon: const Icon(Icons.inventory_2_outlined), label: const Text('Materiale')),
-                if (!isFinished)
-                  FilledButton.icon(
-                    onPressed: _finish,
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('Termina'),
-                    style: FilledButton.styleFrom(backgroundColor: AppColors.success),
-                  ),
-                if (!isFinished)
-                  FilledButton.icon(
-                    onPressed: _reschedule,
-                    icon: const Icon(Icons.event_repeat),
-                    label: const Text('Termina e riprogramma'),
-                    style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-                  ),
               ],
             ),
             const SizedBox(height: 24),
