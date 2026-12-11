@@ -31,9 +31,14 @@ import 'service_list_screen.dart' show ServiceStateChip;
 /// (inizia, ore, materiale, termina, da riprogrammare) e l'elenco di quanto
 /// fatto dall'app su questo intervento, con lo stato di invio a BC.
 /// Tutte le azioni vanno prima nella coda locale (funzionano offline).
+/// Azione da avviare all'apertura del dettaglio: il Termina della home su una timbratura di
+/// intervento chiede se l'intervento è finito o da riprogrammare (11.12.2026).
+enum ServiceCloseAction { finish, reschedule }
+
 class ServiceDetailScreen extends StatefulWidget {
   final ServiceAssignment assignment;
-  const ServiceDetailScreen({super.key, required this.assignment});
+  final ServiceCloseAction? then;
+  const ServiceDetailScreen({super.key, required this.assignment, this.then});
 
   @override
   State<ServiceDetailScreen> createState() => _ServiceDetailScreenState();
@@ -52,7 +57,17 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   void initState() {
     super.initState();
     ClockService.changes.addListener(_loadActions);
-    _loadActions();
+    _loadActions().then((_) {
+      if (!mounted) return;
+      switch (widget.then) {
+        case ServiceCloseAction.finish:
+          _finish();
+        case ServiceCloseAction.reschedule:
+          _reschedule();
+        case null:
+          break;
+      }
+    });
   }
 
   @override
@@ -79,7 +94,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   /// Stato mostrato: quello di BC, aggiornato dall'ultimo evento fatto
   /// dall'app (anche se non ancora inviato), così il tecnico vede subito
   /// l'effetto dei pulsanti anche offline.
-  ServiceState get _state => ServiceAction.effectiveState(_a.state, _actions);
+  ServiceState get _state => ServiceAction.effectiveState(_a.state, _actions, day: _a.allocationDate);
 
   Future<void> _queue(ServiceActionKind kind, Map<String, dynamic> payload, {String? filePath, GpsFix? gps}) async {
     // Inizia / Termina e riprogramma: un punto GPS (già rilevato se [gps]).
@@ -181,6 +196,10 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
       await _queue(ServiceActionKind.attachment, {'fileName': 'riprogramma_foto_${i + 1}_$stamp.jpg'},
           filePath: result.photoPaths[i]);
     }
+    // Con la timbratura, Termina e riprogramma chiude anche la timbratura aperta su questo
+    // intervento (come il Termina), prima dell'evento (11.12.2026).
+    final open = _openPunch;
+    if (open != null) await ClockService.end(open, fix: fix);
     final photos = result.photoPaths.length;
     await _queue(ServiceActionKind.event, {
       'eventType': 'reschedule',
@@ -244,7 +263,10 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final state = _state;
-    final isFinished = state == ServiceState.finished;
+    // Riprogrammato = chiuso per questo appuntamento: il nuovo lo pianifica l'ufficio e arriva
+    // come intervento da fare (11.12.2026).
+    final rescheduled = state == ServiceState.reschedule;
+    final isFinished = state == ServiceState.finished || rescheduled;
     final clockMode = ClockService.enabled;
 
     return Scaffold(
@@ -342,10 +364,27 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
                   ],
                 ),
               ),
+            if (rescheduled)
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.danger.withValues(alpha: 0.4)),
+                ),
+                child: Row(children: [
+                  Icon(Icons.event_repeat, color: AppColors.danger),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text('Riprogrammato: l\'ufficio pianificherà un nuovo appuntamento, '
+                        'che troverai tra gli interventi da fare.'),
+                  ),
+                ]),
+              ),
             // Inizia / Termina grandi (richiesta del cliente, 11.12.2026), Ore e Materiale sotto.
             if (clockMode && !isFinished && _openPunch == null)
               BigButton(onPressed: _startClock, icon: Icons.play_arrow, label: 'Inizia')
-            else if (!clockMode && (state == ServiceState.toDo || state == ServiceState.reschedule))
+            else if (!clockMode && state == ServiceState.toDo)
               BigButton(onPressed: _startWithTime, icon: Icons.play_arrow, label: 'Inizia'),
             if (!isFinished) ...[
               const SizedBox(height: 10),

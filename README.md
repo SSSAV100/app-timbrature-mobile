@@ -315,6 +315,7 @@ Sezione Service, su ordini di assistenza standard di BC (vedi
 - `serviceAssignments.startedAt`: inizio effettivo registrato da BC ("Inizia").
 - `serviceAssignments.quoteNo` (AL 1.0.0.55): "Nr. offerta" dell'ordine se in BC è attivo "Bollettino su offerta". Pieno = al Termina bollettino senza firma (materiale e manodopera extra, frase `me.serviceQuoteText` con %1 = offerta), PDF solo negli allegati; BC non mette maggiorazione né trasferta.
 - Bollettini PDF (AL 1.0.0.55, app 0.20.1): stile comune in `lib/core/report_pdf.dart` (contenuto del bollettino NAV del cliente, aspetto delle sue fatture). `companyBranding` in più: `address`, `postCode`, `city`, `phone`, `email`, `homePage`, `vatNo`, `reportFooter` (Setup "Piè di pagina bollettini (app)"). `serviceAssignments` in più: `billToName`, `billToAddress`, `billToCity` (cliente dell'ordine), `yourReference`.
+- `serviceAssignments.state` per appuntamento (AL 1.0.0.55): "reschedule" solo se l'ultimo Termina e riprogramma dall'app è dello stesso giorno dell'appuntamento o dopo; il nuovo appuntamento pianificato dall'ufficio torna "toDo". L'app (0.21.0) esclude i riprogrammati da Prossimo intervento e da fare oggi, nel dettaglio non mostra più Inizia/Termina, e il Termina della home su un intervento chiede Intervento finito / Termina e riprogramma.
 
 Flusso in app: **Inizia** quando si arriva, **Termina** a fine lavoro.
 Termina propone le ore, cioè il tempo da Inizia arrotondato al quarto

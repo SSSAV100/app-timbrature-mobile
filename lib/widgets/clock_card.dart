@@ -14,6 +14,7 @@ import '../models/project_task.dart';
 import '../models/service_action.dart';
 import '../models/service_assignment.dart';
 import '../models/timesheet_entry.dart' show SyncStatus;
+import '../screens/service_detail_screen.dart';
 import '../services/bc_api_service.dart';
 import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
@@ -123,7 +124,7 @@ class ClockActions {
   /// Inizia di sempre, se l'intervento non è già in corso.
   static Future<void> queueServiceStart(ServiceAssignment a, GpsFix fix, DateTime at) async {
     final actions = await LocalDbService.instance.getServiceActionsFor(a.orderNo, a.itemLineNo);
-    final state = ServiceAction.effectiveState(a.state, actions);
+    final state = ServiceAction.effectiveState(a.state, actions, day: a.allocationDate);
     if (state != ServiceState.toDo && state != ServiceState.reschedule) return;
     await LocalDbService.instance.saveServiceAction(ServiceAction(
       localId: const Uuid().v4(),
@@ -165,9 +166,72 @@ class ClockActions {
     await runAutoClose(context);
     final open = await ClockService.openPunch();
     if (open == null || !context.mounted) return;
+    // Su un intervento il Termina chiude anche l'intervento: finito (rapporto e firma) o da
+    // riprogrammare, come nel dettaglio (11.12.2026). Non per il collega che termina la
+    // timbratura aperta dal caposquadra: l'intervento lo chiude il caposquadra.
+    if (open.source == ClockSource.service && !open.fromLeader && open.target.orderNo != null) {
+      await _closeService(context, open);
+      return;
+    }
     final fix = await GpsGuard.captureForPunch(context);
     if (fix == null) return;
     await ClockService.end(open, fix: fix);
+  }
+
+  static Future<void> _closeService(BuildContext context, ClockPunch open) async {
+    final choice = await showModalBottomSheet<ServiceCloseAction>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Com\'è andato l\'intervento?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              if (open.target.label.isNotEmpty)
+                Text(open.target.label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+              const SizedBox(height: 16),
+              BigButton(
+                onPressed: () => Navigator.of(sheetContext).pop(ServiceCloseAction.finish),
+                icon: Icons.check_circle_outline,
+                label: 'Intervento finito',
+                color: AppColors.success,
+              ),
+              const SizedBox(height: 10),
+              BigButton(
+                onPressed: () => Navigator.of(sheetContext).pop(ServiceCloseAction.reschedule),
+                icon: Icons.event_repeat,
+                label: 'Termina e riprogramma',
+                color: AppColors.danger,
+              ),
+              const SizedBox(height: 6),
+              TextButton(onPressed: () => Navigator.of(sheetContext).pop(), child: const Text('Annulla')),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    // L'appuntamento dell'intervento (anche offline, dall'ultimo elenco letto): prima quello di oggi.
+    ServiceAssignment? assignment;
+    try {
+      final all = (await BcApiService.instance.fetchServiceAssignments())
+          .where((a) => a.orderNo == open.target.orderNo && a.itemLineNo == open.target.itemLineNo)
+          .toList();
+      final day = DateTime(open.startAt.year, open.startAt.month, open.startAt.day);
+      assignment = all.where((a) => a.allocationDate == day).firstOrNull ?? all.firstOrNull;
+    } catch (_) {}
+    if (!context.mounted) return;
+    if (assignment == null) {
+      _snack(context, 'Intervento non trovato: aprilo da Interventi e chiudilo da lì.');
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ServiceDetailScreen(assignment: assignment!, then: choice),
+    ));
   }
 
   /// Squadra: "Termina ora" di un solo membro.

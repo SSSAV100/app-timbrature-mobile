@@ -129,7 +129,8 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                 _AssignmentTile(
                   assignment: a,
                   state:
-                      ServiceAction.effectiveState(a.state, _actionsByKey['${a.orderNo}/${a.itemLineNo}'] ?? const []),
+                      ServiceAction.effectiveState(a.state, _actionsByKey['${a.orderNo}/${a.itemLineNo}'] ?? const [],
+                          day: a.allocationDate),
                   onTap: () => _open(a),
                 ),
             ],

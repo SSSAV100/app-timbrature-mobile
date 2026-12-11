@@ -51,8 +51,13 @@ class ServiceAction {
 
   /// Stato da mostrare: quello di BC, aggiornato dall'ultimo evento fatto
   /// dall'app ([actions] dalla più recente), anche se non ancora inviato.
-  static ServiceState effectiveState(ServiceState bcState, List<ServiceAction> actions) {
-    final lastEvent = actions.where((a) => a.kind == ServiceActionKind.event).firstOrNull;
+  /// [day] = giorno dell'appuntamento: gli eventi di giorni precedenti valgono per un
+  /// appuntamento vecchio (es. il riprogramma prima del nuovo appuntamento, 11.12.2026).
+  static ServiceState effectiveState(ServiceState bcState, List<ServiceAction> actions, {DateTime? day}) {
+    final from = day == null ? null : DateTime(day.year, day.month, day.day);
+    final lastEvent = actions
+        .where((a) => a.kind == ServiceActionKind.event && (from == null || !a.createdAt.isBefore(from)))
+        .firstOrNull;
     if (lastEvent == null) return bcState;
     return switch (lastEvent.payload['eventType']) {
       'start' => ServiceState.inProgress,

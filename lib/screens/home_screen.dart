@@ -13,6 +13,7 @@ import '../core/gps_guard.dart';
 import '../core/local_files.dart';
 import '../core/theme.dart';
 import '../models/app_user.dart';
+import '../models/service_action.dart';
 import '../models/service_assignment.dart';
 import '../services/auth_service.dart';
 import '../services/bc_api_service.dart';
@@ -60,6 +61,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int? _servicesToday;
   double? _vacationHours;
   ServiceAssignment? _nextService;
+
+  /// Interventi iniziati e non terminati (né finiti né riprogrammati), senza timbratura aperta.
+  List<ServiceAssignment> _unfinished = [];
   bool _nextServiceLoaded = false;
   int? _pendingApprovalsCount;
 
@@ -319,17 +323,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       final now = DateTime.now();
       final assignments = await BcApiService.instance.fetchServiceAssignments();
-      final today = assignments.where((a) =>
+      // Da fare = né terminati né riprogrammati (11.12.2026), con lo stato anche delle azioni
+      // non ancora inviate.
+      final open = <ServiceAssignment>[];
+      final unfinished = <ServiceAssignment>[];
+      final punch = await ClockService.openPunch();
+      final endOfToday = DateTime(now.year, now.month, now.day + 1);
+      for (final a in assignments) {
+        final actions = await LocalDbService.instance.getServiceActionsFor(a.orderNo, a.itemLineNo);
+        final state = ServiceAction.effectiveState(a.state, actions, day: a.allocationDate);
+        if (state != ServiceState.finished && state != ServiceState.reschedule) open.add(a);
+        // Iniziato e lasciato lì (es. Termina della timbratura chiuso alle 22:59): da chiudere.
+        final clockedOn = punch != null && punch.target.orderNo == a.orderNo && punch.target.itemLineNo == a.itemLineNo;
+        if (state == ServiceState.inProgress && a.allocationDate.isBefore(endOfToday) && !clockedOn &&
+            !unfinished.any((u) => u.orderNo == a.orderNo && u.itemLineNo == a.itemLineNo)) {
+          unfinished.add(a);
+        }
+      }
+      final today = open.where((a) =>
           a.allocationDate.year == now.year &&
           a.allocationDate.month == now.month &&
-          a.allocationDate.day == now.day &&
-          a.state != ServiceState.finished);
-      // Prossimo intervento: il primo non terminato da oggi in avanti, per
-      // giorno e ora pianificata.
+          a.allocationDate.day == now.day);
+      // Prossimo intervento: il primo da fare da oggi in avanti, per giorno e ora pianificata.
       final startOfToday = DateTime(now.year, now.month, now.day);
-      final upcoming = assignments
-          .where((a) => a.state != ServiceState.finished && !a.allocationDate.isBefore(startOfToday))
-          .toList()
+      final upcoming = open.where((a) => !a.allocationDate.isBefore(startOfToday)).toList()
         ..sort((a, b) {
           final byDate = a.allocationDate.compareTo(b.allocationDate);
           if (byDate != 0) return byDate;
@@ -339,6 +356,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         setState(() {
           _servicesToday = today.length;
           _nextService = upcoming.isEmpty ? null : upcoming.first;
+          _unfinished = unfinished;
           _nextServiceLoaded = true;
         });
       }
@@ -604,6 +622,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         // Tecnici: il prossimo intervento in grande, in cima (richiesta del
         // cliente, 26.11.2026), con il numero di interventi di oggi.
         if (isTechnician) ...[
+          for (final a in _unfinished) ...[
+            _buildUnfinishedTile(a),
+            const SizedBox(height: 10),
+          ],
           _buildNextServiceCard(),
           const SizedBox(height: 10),
         ],
@@ -632,6 +654,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Prossimo intervento in evidenza (richiesta del cliente): orario grande,
   /// cliente, descrizione e indirizzo con Naviga; "da fare oggi" apre l'elenco.
+  /// Avviso: intervento iniziato e non terminato né riprogrammato (11.12.2026).
+  Widget _buildUnfinishedTile(ServiceAssignment a) {
+    return Material(
+      color: Colors.orange.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => _open(ServiceDetailScreen(assignment: a)),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.orange.withValues(alpha: 0.6)),
+          ),
+          child: Row(children: [
+            const Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Intervento ${a.orderNo} iniziato e non terminato',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                Text('${a.customerName} · aprilo e premi Termina o Termina e riprogramma',
+                    style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+              ]),
+            ),
+            const Icon(Icons.chevron_right),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Widget _buildNextServiceCard() {
     const accent = Color(0xFF0E8C78);
     final next = _nextService;

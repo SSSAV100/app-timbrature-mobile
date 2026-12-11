@@ -4,7 +4,7 @@ description: >
   integrata direttamente con Microsoft Dynamics 365 Business Central
   (nessun middleware esterno).
 publish_to: 'none'
-version: 0.20.6+57
+version: 0.21.0+58
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
