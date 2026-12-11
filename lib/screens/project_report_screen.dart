@@ -17,6 +17,7 @@ import '../models/timesheet_entry.dart' show SyncStatus;
 import '../services/bc_api_service.dart';
 import '../services/local_db_service.dart';
 import '../services/sync_service.dart';
+import '../widgets/labor_sheet.dart';
 import '../widgets/material_sheet.dart';
 import '../widgets/sync_status_dot.dart';
 import 'signature_pad_screen.dart';
@@ -277,7 +278,7 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => const _LaborSheet(),
+      builder: (_) => const LaborSheet(),
     );
     if (labor != null) setState(() => _labor.add(labor));
   }
@@ -531,68 +532,3 @@ String _formatHours(double h) => h == h.roundToDouble() ? h.toStringAsFixed(0) :
 
 /// Riga di manodopera: nome scritto a mano e ore. Solo documenta il
 /// bollettino: le ore vere ognuno le registra in Ore progetti.
-class _LaborSheet extends StatefulWidget {
-  const _LaborSheet();
-
-  @override
-  State<_LaborSheet> createState() => _LaborSheetState();
-}
-
-class _LaborSheetState extends State<_LaborSheet> {
-  final _nameController = TextEditingController();
-  final _hoursController = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _hoursController.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final name = _nameController.text.trim();
-    final hours = double.tryParse(_hoursController.text.replaceAll(',', '.'));
-    if (name.isEmpty) return setState(() => _error = 'Scrivi il nome dell\'operaio.');
-    if (hours == null || hours <= 0 || hours > 24) return setState(() => _error = 'Inserisci le ore (es. 4 o 7,5).');
-    Navigator.of(context).pop(<String, dynamic>{
-      'workerName': name.length > 100 ? name.substring(0, 100) : name,
-      'hours': hours,
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(left: 20, right: 20, top: 20, bottom: MediaQuery.of(context).viewInsets.bottom + 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Manodopera', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _nameController,
-            autofocus: true,
-            maxLength: 100,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Operaio (nome e cognome)', counterText: ''),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _hoursController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Ore'),
-          ),
-          const SizedBox(height: 20),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(_error!, style: TextStyle(fontSize: 13, color: AppColors.danger)),
-            ),
-          SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _save, child: const Text('Aggiungi'))),
-        ],
-      ),
-    );
-  }
-}

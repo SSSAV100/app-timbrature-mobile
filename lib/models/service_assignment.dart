@@ -36,6 +36,11 @@ class ServiceAssignment {
   final String travelFeeDescription;
   final double travelFeeAmount;
 
+  /// Nr. offerta dell'ordine (11.12.2026): pieno = bollettino su offerta, senza firma.
+  final String quoteNo;
+
+  bool get isQuote => quoteNo.isNotEmpty;
+
   /// Ora di inizio pianificata dall'ufficio ("HH:mm"), se c'è.
   final String? startingTime;
 
@@ -71,6 +76,7 @@ class ServiceAssignment {
     this.technicianNotes = '',
     this.travelFeeDescription = '',
     this.travelFeeAmount = 0,
+    this.quoteNo = '',
     this.startingTime,
     this.finishingTime,
   });
@@ -101,6 +107,7 @@ class ServiceAssignment {
       technicianNotes: json['technicianNotes'] as String? ?? '',
       travelFeeDescription: json['travelFeeDescription'] as String? ?? '',
       travelFeeAmount: (json['travelFeeAmount'] as num?)?.toDouble() ?? 0,
+      quoteNo: json['quoteNo'] as String? ?? '',
       startingTime: _parseTime(json['startingTime'] as String?),
       finishingTime: _parseTime(json['finishingTime'] as String?),
     );

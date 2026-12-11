@@ -21,6 +21,8 @@ import '../models/service_assignment.dart';
 import '../services/clock_service.dart';
 import '../services/team_service.dart';
 import '../services/local_db_service.dart';
+import '../widgets/labor_sheet.dart';
+import '../widgets/material_sheet.dart';
 import 'signature_pad_screen.dart';
 
 /// Chiusura di un intervento: lavoro svolto, foto, nome e firma del cliente.
@@ -71,6 +73,45 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
   int _teamOpen = 0;
 
   ServiceAssignment get _a => widget.assignment;
+
+  /// Bollettino su offerta (11.12.2026): ordine nato da un'offerta. Niente firma,
+  /// trasferta né maggiorazione; materiale e manodopera extra.
+  bool get _quote => _a.isQuote;
+  final List<Map<String, dynamic>> _extraMaterials = [];
+  final List<Map<String, dynamic>> _extraLabor = [];
+
+  String get _quoteText {
+    final fromBc = AppUser.current?.serviceQuoteText ?? '';
+    final text = fromBc.isNotEmpty
+        ? fromBc
+        : 'Lavori eseguiti secondo la vostra offerta n. %1. Le voci seguenti sono extra rispetto all\'offerta.';
+    return text.replaceAll('%1', _a.quoteNo);
+  }
+
+  List<ServiceAction> get _recordedMaterials =>
+      widget.actions.where((a) => a.kind == ServiceActionKind.material).toList();
+
+  Future<void> _addExtraMaterial() async {
+    final payload = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => const MaterialSheet(),
+    );
+    if (payload != null) setState(() => _extraMaterials.add(payload));
+  }
+
+  Future<void> _addExtraLabor() async {
+    final labor = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => const LaborSheet(title: 'Manodopera extra'),
+    );
+    if (labor != null) setState(() => _extraLabor.add(labor));
+  }
 
   String get _terms {
     final fromBc = AppUser.current?.serviceReportTerms ?? '';
@@ -184,7 +225,7 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
       _snack('Descrivi il lavoro svolto.');
       return;
     }
-    if (_signature == null) {
+    if (!_quote && _signature == null) {
       _snack('Serve la firma del cliente.');
       return;
     }
@@ -283,30 +324,57 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
         ));
       }
 
-      final signaturePath = await LocalFiles.saveBytes(_signature!, 'firma_${_a.orderNo}_$stamp.png');
+      // Materiale extra aggiunto qui (bollettino su offerta): come quello del pulsante Materiale.
+      for (final m in _extraMaterials) {
+        await _queue(ServiceActionKind.material, m);
+        pdfActions.add(ServiceAction(
+          localId: '',
+          createdAt: DateTime.now(),
+          kind: ServiceActionKind.material,
+          orderNo: _a.orderNo,
+          itemLineNo: _a.itemLineNo,
+          payload: m,
+        ));
+      }
+
       final pdf = await ServiceReportPdf.generate(
         assignment: _a,
         actions: pdfActions,
         workDone: workDone,
-        clientName: clientName,
-        signaturePng: _signature!,
+        clientName: _quote ? '' : clientName,
+        signaturePng: _quote ? null : _signature,
         terms: _terms,
+        quoteText: _quote ? _quoteText : null,
+        extraLabor: _extraLabor,
       );
 
-      await _queue(ServiceActionKind.attachment, {'fileName': 'firma_cliente_$stamp.png'}, filePath: signaturePath);
+      if (!_quote) {
+        final signaturePath = await LocalFiles.saveBytes(_signature!, 'firma_${_a.orderNo}_$stamp.png');
+        await _queue(ServiceActionKind.attachment, {'fileName': 'firma_cliente_$stamp.png'}, filePath: signaturePath);
+      }
       for (var i = 0; i < _photoPaths.length; i++) {
         await _queue(ServiceActionKind.attachment, {'fileName': 'foto_${i + 1}_$stamp.jpg'}, filePath: _photoPaths[i]);
       }
-      await _queue(ServiceActionKind.attachment, {'fileName': 'rapporto_${_a.orderNo}_$stamp.pdf'}, filePath: pdf.path);
+      await _queue(ServiceActionKind.attachment,
+          {'fileName': '${_quote ? 'bollettino' : 'rapporto'}_${_a.orderNo}_$stamp.pdf'}, filePath: pdf.path);
+      final laborNote = _extraLabor.map((l) => '${l['workerName']} ${_format((l['hours'] as num).toDouble())} h').join(', ');
       await _queue(ServiceActionKind.event, {
         ...fix.toBcJson(),
         'eventType': 'finish',
         'occurredAt': DateTime.now().toUtc().toIso8601String(),
-        'note': clientName.isEmpty ? workDone : '$workDone (firmato da $clientName)',
+        'note': _quote
+            ? '$workDone (offerta ${_a.quoteNo}${laborNote.isEmpty ? '' : '; manodopera extra: $laborNote'})'
+            : clientName.isEmpty
+                ? workDone
+                : '$workDone (firmato da $clientName)',
       });
 
-      // Il rapporto al cliente subito (email, WhatsApp…), anche offline.
-      await SharePlus.instance.share(ShareParams(files: [XFile(pdf.path)], subject: 'Rapporto di intervento ${_a.orderNo}'));
+      // Il rapporto al cliente subito (email, WhatsApp…), anche offline. Il bollettino su
+      // offerta resta solo negli allegati dell'ordine.
+      if (!_quote) {
+        await SharePlus.instance
+            .share(ShareParams(files: [XFile(pdf.path)], subject: 'Rapporto di intervento ${_a.orderNo}'));
+      }
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       _snack('Errore nella chiusura: $e');
@@ -357,7 +425,7 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
                   : 'Nessuna timbratura in corso: BC usa le ore timbrate.',
             ),
           ),
-          if (value > 0)
+          if (value > 0 && !_quote)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
@@ -439,7 +507,7 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
                 helperText: 'Da fatturare al cliente',
               ),
             ),
-            if ((double.tryParse(_hoursServiceController.text.replaceAll(',', '.')) ?? 0) > 0)
+            if (!_quote && (double.tryParse(_hoursServiceController.text.replaceAll(',', '.')) ?? 0) > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
@@ -453,10 +521,53 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
     );
   }
 
+  /// Bollettino su offerta: frase con l'offerta, materiale e manodopera extra.
+  List<Widget> _buildQuoteSections() {
+    Widget header(String title, VoidCallback onAdd) => Row(children: [
+          Expanded(child: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+          TextButton.icon(onPressed: onAdd, icon: const Icon(Icons.add, size: 18), label: const Text('Aggiungi')),
+        ]);
+    Widget row(String text, VoidCallback? onRemove) => Row(children: [
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+          if (onRemove != null)
+            IconButton(icon: const Icon(Icons.close, size: 18), onPressed: onRemove, visualDensity: VisualDensity.compact),
+        ]);
+    return [
+      const SizedBox(height: 16),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.background,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Text(_quoteText, style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
+      ),
+      const SizedBox(height: 12),
+      header('Materiale extra', _addExtraMaterial),
+      for (final m in _recordedMaterials) row(MaterialSheet.label(m.payload), null),
+      for (var i = 0; i < _extraMaterials.length; i++)
+        row(MaterialSheet.label(_extraMaterials[i]), () => setState(() => _extraMaterials.removeAt(i))),
+      if (_recordedMaterials.isEmpty && _extraMaterials.isEmpty)
+        const Text('Nessun materiale extra.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+      const SizedBox(height: 8),
+      header('Manodopera extra', _addExtraLabor),
+      for (var i = 0; i < _extraLabor.length; i++)
+        row('${_extraLabor[i]['workerName']} · ${_format((_extraLabor[i]['hours'] as num).toDouble())} h',
+            () => setState(() => _extraLabor.removeAt(i))),
+      if (_extraLabor.isEmpty)
+        const Text('Nessuna manodopera extra.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+      const SizedBox(height: 4),
+      const Text('Il cliente non firma: il bollettino va negli allegati dell\'ordine.',
+          style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Termina intervento')),
+      appBar: AppBar(title: Text(_quote ? 'Bollettino su offerta' : 'Termina intervento')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
         children: [
@@ -506,8 +617,9 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
               ),
             ],
           ),
+          if (_quote) ..._buildQuoteSections(),
           // Trasferta della zona: il cliente la vede e la firma (26.11.2026).
-          if (_a.travelFeeAmount > 0) ...[
+          if (!_quote && _a.travelFeeAmount > 0) ...[
             const SizedBox(height: 16),
             Container(
               width: double.infinity,
@@ -533,32 +645,34 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
               ),
             ),
           ],
+          if (!_quote) ...[
           const SizedBox(height: 16),
-          TextField(
-            controller: _clientNameController,
-            decoration: const InputDecoration(labelText: 'Nome di chi firma'),
-          ),
-          const SizedBox(height: 12),
-          // Condizioni accettate con la firma (testo dalla Setup di BC).
-          Text(_terms, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: _sign,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              height: 110,
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: _signature == null
-                  ? const Center(
-                      child: Text('Tocca per far firmare il cliente', style: TextStyle(color: AppColors.textSecondary)),
-                    )
-                  : Image.memory(_signature!, fit: BoxFit.contain),
+            TextField(
+              controller: _clientNameController,
+              decoration: const InputDecoration(labelText: 'Nome di chi firma'),
             ),
-          ),
+            const SizedBox(height: 12),
+            // Condizioni accettate con la firma (testo dalla Setup di BC).
+            Text(_terms, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            const SizedBox(height: 8),
+            InkWell(
+              onTap: _sign,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                height: 110,
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: _signature == null
+                    ? const Center(
+                        child: Text('Tocca per far firmare il cliente', style: TextStyle(color: AppColors.textSecondary)),
+                      )
+                    : Image.memory(_signature!, fit: BoxFit.contain),
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           SizedBox(
             width: double.infinity,
@@ -567,7 +681,7 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
               icon: _isSaving
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.check_circle_outline),
-              label: const Text('Termina e invia rapporto'),
+              label: Text(_quote ? 'Termina e salva bollettino' : 'Termina e invia rapporto'),
               style: FilledButton.styleFrom(backgroundColor: AppColors.success),
             ),
           ),

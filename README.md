@@ -313,6 +313,7 @@ Sezione Service, su ordini di assistenza standard di BC (vedi
 - `POST /serviceAttachments`: `{orderNo, fileName, fileBase64}`, allegato all'ordine (firma, foto, PDF).
 - `GET /workTypes` (`code`, `description`), `GET /materialItems` (`no`, `description`, `unitOfMeasure`).
 - `serviceAssignments.startedAt`: inizio effettivo registrato da BC ("Inizia").
+- `serviceAssignments.quoteNo` (AL 1.0.0.55): "Nr. offerta" dell'ordine se in BC è attivo "Bollettino su offerta". Pieno = al Termina bollettino senza firma (materiale e manodopera extra, frase `me.serviceQuoteText` con %1 = offerta), PDF solo negli allegati; BC non mette maggiorazione né trasferta.
 
 Flusso in app: **Inizia** quando si arriva, **Termina** a fine lavoro.
 Termina propone le ore, cioè il tempo da Inizia arrotondato al quarto

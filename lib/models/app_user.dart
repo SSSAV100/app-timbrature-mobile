@@ -26,6 +26,9 @@ class AppUser {
   final String? serviceMarkup;
   final String? serviceReportTerms;
 
+  /// Bollettino su offerta: frase con %1 = numero dell'offerta.
+  final String? serviceQuoteText;
+
   /// Profilo app dalla scheda dipendente: operaioProgetti,
   /// operaioProgettiService, tecnico, admin; vuoto = come prima.
   final String profile;
@@ -57,6 +60,7 @@ class AppUser {
     this.firstVacationDate,
     this.serviceMarkup,
     this.serviceReportTerms,
+    this.serviceQuoteText,
     this.profile = '',
     this.gpsRequired = false,
     this.clockMode = false,
@@ -115,6 +119,7 @@ class AppUser {
       firstVacationDate: DateTime.tryParse(json['firstVacationDate'] as String? ?? ''),
       serviceMarkup: json['serviceMarkup'] as String?,
       serviceReportTerms: json['serviceReportTerms'] as String?,
+      serviceQuoteText: json['serviceQuoteText'] as String?,
       profile: json['profile'] as String? ?? '',
       gpsRequired: json['gpsRequired'] as bool? ?? false,
       clockMode: json['clockMode'] as bool? ?? false,

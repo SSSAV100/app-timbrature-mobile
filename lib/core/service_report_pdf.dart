@@ -24,9 +24,14 @@ class ServiceReportPdf {
     required List<ServiceAction> actions,
     required String workDone,
     required String clientName,
-    required Uint8List signaturePng,
+    Uint8List? signaturePng,
     String terms = '',
+    // Bollettino su offerta (11.12.2026): frase con l'offerta, manodopera extra scritta a
+    // mano; niente ore, trasferta né firma, il materiale è tutto extra.
+    String? quoteText,
+    List<Map<String, dynamic>> extraLabor = const [],
   }) async {
+    final quote = quoteText != null;
     final companyName = await LocalFiles.companyName();
     final doc = pw.Document();
     final dateFormat = DateFormat('dd.MM.yyyy');
@@ -42,7 +47,8 @@ class ServiceReportPdf {
           children: [
             pw.Text(companyName, style: const pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 4),
-            pw.Text('Rapporto di intervento ${assignment.orderNo}', style: const pw.TextStyle(fontSize: 14)),
+            pw.Text('${quote ? 'Bollettino di intervento' : 'Rapporto di intervento'} ${assignment.orderNo}',
+                style: const pw.TextStyle(fontSize: 14)),
             pw.Divider(height: 24),
             _row('Cliente', assignment.customerName),
             _row('Indirizzo', assignment.fullAddress),
@@ -53,7 +59,11 @@ class ServiceReportPdf {
             pw.Text('Lavoro svolto', style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 4),
             pw.Text(workDone.isEmpty ? '-' : workDone),
-            if (hours.isNotEmpty) ...[
+            if (quote) ...[
+              pw.SizedBox(height: 16),
+              pw.Text(quoteText, style: const pw.TextStyle(fontStyle: pw.FontStyle.italic)),
+            ],
+            if (!quote && hours.isNotEmpty) ...[
               pw.SizedBox(height: 16),
               pw.Text('Ore', style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(height: 4),
@@ -64,11 +74,17 @@ class ServiceReportPdf {
             ],
             if (materials.isNotEmpty) ...[
               pw.SizedBox(height: 16),
-              pw.Text('Materiale', style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+              pw.Text(quote ? 'Materiale extra' : 'Materiale', style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(height: 4),
               for (final m in materials) pw.Text(MaterialSheet.label(m.payload)),
             ],
-            if (assignment.travelFeeAmount > 0) ...[
+            if (quote && extraLabor.isNotEmpty) ...[
+              pw.SizedBox(height: 16),
+              pw.Text('Manodopera extra', style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+              pw.SizedBox(height: 4),
+              for (final l in extraLabor) pw.Text('${l['workerName']} · ${_h((l['hours'] as num).toDouble())} h'),
+            ],
+            if (!quote && assignment.travelFeeAmount > 0) ...[
               pw.SizedBox(height: 16),
               pw.Text('Trasferta', style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
               pw.SizedBox(height: 4),
@@ -76,13 +92,15 @@ class ServiceReportPdf {
                   ': CHF ${assignment.travelFeeAmount.toStringAsFixed(2)}'),
             ],
             pw.Spacer(),
-            if (terms.isNotEmpty) ...[
+            if (!quote && terms.isNotEmpty) ...[
               pw.Text(terms, style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800)),
               pw.SizedBox(height: 8),
             ],
-            pw.Text('Firma del cliente${clientName.isEmpty ? '' : ' ($clientName)'}'),
-            pw.SizedBox(height: 8),
-            pw.Image(pw.MemoryImage(signaturePng), height: 80),
+            if (!quote && signaturePng != null) ...[
+              pw.Text('Firma del cliente${clientName.isEmpty ? '' : ' ($clientName)'}'),
+              pw.SizedBox(height: 8),
+              pw.Image(pw.MemoryImage(signaturePng), height: 80),
+            ],
           ],
         ),
       ),
@@ -90,7 +108,8 @@ class ServiceReportPdf {
 
     final dir = await getApplicationDocumentsDirectory();
     final file = File(
-        p.join(dir.path, 'bollettini', 'rapporto_${assignment.orderNo}_${DateTime.now().millisecondsSinceEpoch}.pdf'));
+        p.join(dir.path, 'bollettini',
+            '${quote ? 'bollettino' : 'rapporto'}_${assignment.orderNo}_${DateTime.now().millisecondsSinceEpoch}.pdf'));
     await file.parent.create(recursive: true);
     await file.writeAsBytes(await doc.save(), flush: true);
     return file;
