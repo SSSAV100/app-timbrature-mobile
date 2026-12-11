@@ -41,6 +41,14 @@ class ServiceAssignment {
 
   bool get isQuote => quoteNo.isNotEmpty;
 
+  /// Cliente dell'ordine (sell-to), per il bollettino PDF accanto all'ubicazione.
+  final String billToName;
+  final String billToAddress;
+  final String billToCity;
+
+  /// "Vs. riferimento" dell'ordine.
+  final String yourReference;
+
   /// Ora di inizio pianificata dall'ufficio ("HH:mm"), se c'è.
   final String? startingTime;
 
@@ -77,6 +85,10 @@ class ServiceAssignment {
     this.travelFeeDescription = '',
     this.travelFeeAmount = 0,
     this.quoteNo = '',
+    this.billToName = '',
+    this.billToAddress = '',
+    this.billToCity = '',
+    this.yourReference = '',
     this.startingTime,
     this.finishingTime,
   });
@@ -108,6 +120,10 @@ class ServiceAssignment {
       travelFeeDescription: json['travelFeeDescription'] as String? ?? '',
       travelFeeAmount: (json['travelFeeAmount'] as num?)?.toDouble() ?? 0,
       quoteNo: json['quoteNo'] as String? ?? '',
+      billToName: json['billToName'] as String? ?? '',
+      billToAddress: json['billToAddress'] as String? ?? '',
+      billToCity: json['billToCity'] as String? ?? '',
+      yourReference: json['yourReference'] as String? ?? '',
       startingTime: _parseTime(json['startingTime'] as String?),
       finishingTime: _parseTime(json['finishingTime'] as String?),
     );

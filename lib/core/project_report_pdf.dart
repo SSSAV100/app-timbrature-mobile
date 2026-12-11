@@ -4,12 +4,11 @@ import 'dart:typed_data';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../models/project.dart';
-import 'local_files.dart';
-import '../widgets/material_sheet.dart';
+import '../models/app_user.dart';
+import 'report_pdf.dart';
 
 /// PDF del bollettino a regia (richiesta del cliente, 26.11.2026): commessa,
 /// WBS, giorno, descrizione intervento, materiale, manodopera e firma del
@@ -28,44 +27,48 @@ class ProjectReportPdf {
     required String clientName,
     required Uint8List signaturePng,
   }) async {
-    final companyName = await LocalFiles.companyName();
+    final c = await ReportCompany.load();
+    final worker = AppUser.current?.fullName ?? '';
     final doc = pw.Document();
     final laborTotal = labor.fold(0.0, (sum, l) => sum + ((l['hours'] as num?)?.toDouble() ?? 0));
-    String h(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+    final day = DateFormat('dd.MM.yyyy').format(date);
 
     doc.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(32),
+        pageTheme: ReportPdf.pageTheme(),
+        header: (context) => ReportPdf.header(c, 'Bollettino a regia', project.id),
+        footer: (context) => ReportPdf.footer(context, c),
         build: (context) => [
-          pw.Text(companyName, style: const pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
-          pw.SizedBox(height: 4),
-          pw.Text('Bollettino a regia', style: const pw.TextStyle(fontSize: 14)),
-          pw.Divider(height: 24),
-          _row('Commessa', '${project.id} · ${project.description}'),
-          if (taskLabel.isNotEmpty) _row('WBS', taskLabel),
-          _row('Data', DateFormat('dd.MM.yyyy').format(date)),
-          pw.SizedBox(height: 16),
-          pw.Text('Descrizione intervento', style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-          pw.SizedBox(height: 4),
-          pw.Text(workDone),
-          if (materials.isNotEmpty) ...[
-            pw.SizedBox(height: 16),
-            pw.Text('Materiale', style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 4),
-            for (final m in materials) pw.Text(MaterialSheet.label(m)),
-          ],
-          if (labor.isNotEmpty) ...[
-            pw.SizedBox(height: 16),
-            pw.Text('Manodopera', style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 4),
-            for (final l in labor) pw.Text('${l['workerName']} · ${h((l['hours'] as num).toDouble())} h'),
-            pw.Text('Totale: ${h(laborTotal)} h', style: const pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-          ],
-          pw.SizedBox(height: 32),
-          pw.Text('Firma del cliente${clientName.isEmpty ? '' : ' ($clientName)'}'),
-          pw.SizedBox(height: 8),
-          pw.Image(pw.MemoryImage(signaturePng), height: 80),
+          ReportPdf.boxes([
+            ReportPdf.infoBox(c, 'Bollettino', [
+              ('Data', day),
+              ('Compilato da', worker),
+            ]),
+            ReportPdf.infoBox(c, 'Commessa', [
+              ('Nr.', project.id),
+              ('', project.description),
+              ('WBS', taskLabel),
+            ]),
+          ]),
+          ReportPdf.textSection(c, 'Descrizione intervento', workDone),
+          if (materials.isNotEmpty)
+            ReportPdf.table(
+                c,
+                'Materiale',
+                ['Materiale', 'Quantità'],
+                [for (final m in materials) [ReportPdf.materialText(m), ReportPdf.qty(m['quantity'] as num?)]],
+                flex: [6.3, 1.2],
+                numeric: {1}),
+          if (labor.isNotEmpty)
+            ReportPdf.table(
+                c,
+                'Manodopera',
+                ['Nome', 'Ore'],
+                [for (final l in labor) ['${l['workerName']}', ReportPdf.hours((l['hours'] as num).toDouble())]],
+                flex: [6.3, 1.2],
+                numeric: {1},
+                total: ['Totale', ReportPdf.hours(laborTotal)]),
+          ReportPdf.signature(c, png: signaturePng, clientName: clientName, date: day, technician: worker, technicianLabel: 'Operaio'),
         ],
       ),
     );
@@ -77,15 +80,4 @@ class ProjectReportPdf {
     await file.writeAsBytes(await doc.save(), flush: true);
     return file;
   }
-
-  static pw.Widget _row(String label, String value) => pw.Padding(
-        padding: const pw.EdgeInsets.only(bottom: 4),
-        child: pw.Row(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.SizedBox(width: 110, child: pw.Text(label, style: const pw.TextStyle(color: PdfColors.grey700))),
-            pw.Expanded(child: pw.Text(value)),
-          ],
-        ),
-      );
 }
