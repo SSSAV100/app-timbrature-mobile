@@ -147,6 +147,12 @@ class ClockActions {
   static Future<void> startPause(BuildContext context) async {
     await runAutoClose(context);
     if (!context.mounted || await _blocked(context) || !context.mounted) return;
+    // Una sola pausa al giorno: in BC una nuova pausa sostituisce la prima (11.12.2026).
+    if (await ClockService.hasPauseToday(DateTime.now())) {
+      if (context.mounted) _snack(context, 'La pausa pranzo di oggi è già timbrata.');
+      return;
+    }
+    if (!context.mounted) return;
     final fix = await GpsGuard.captureForPunch(context);
     if (fix == null) return;
     await ClockService.start(target: ClockTarget.pause, dayPart: null, fix: fix);
@@ -213,6 +219,7 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
   /// Chiusure automatiche di oggi dei membri della squadra.
   List<ClockPunch> _memberAutoClosed = [];
   bool _morningOver = false;
+  bool _pauseDone = false;
   Timer? _timer;
   bool _busy = false;
 
@@ -261,6 +268,7 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
     final team = leader ? await TeamService.todayTeam() : <TeamMember>[];
     final memberOpen = await ClockService.openMemberPunches();
     final morningOver = await ClockService.morningOver(now);
+    final pauseDone = await ClockService.hasPauseToday(now);
     final memberAutoClosed = (await ClockService.allPunchesFor(now))
         .where((p) => p.isMember && p.status == ClockStatus.autoClosed)
         .toList();
@@ -272,6 +280,7 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
         _memberOpen = memberOpen;
         _memberAutoClosed = memberAutoClosed;
         _morningOver = morningOver;
+        _pauseDone = pauseDone;
       });
     }
   }
@@ -353,7 +362,7 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
           ]),
           const SizedBox(height: 10),
           BigButton(
-            onPressed: _busy ? null : () => _run(() => ClockActions.startPause(context)),
+            onPressed: _busy || _pauseDone ? null : () => _run(() => ClockActions.startPause(context)),
             icon: Icons.restaurant_outlined,
             label: 'Inizia pausa',
             secondary: true,
@@ -396,7 +405,7 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 10),
           BigButton(
-            onPressed: _busy ? null : () => _run(() => ClockActions.startPause(context)),
+            onPressed: _busy || _pauseDone ? null : () => _run(() => ClockActions.startPause(context)),
             icon: Icons.restaurant_outlined,
             label: 'Inizia pausa',
             secondary: true,

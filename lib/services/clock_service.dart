@@ -165,6 +165,10 @@ class ClockService {
     return over ? DayPart.pomeriggio : DayPart.mattino;
   }
 
+  /// Pausa pranzo già timbrata (o inserita) oggi: niente altro Inizia mattino né Inizia pausa
+  /// (in BC una seconda pausa sostituirebbe la prima).
+  static Future<bool> hasPauseToday(DateTime now) async => _hasPause(now, await punchesFor(now));
+
   /// Non si può più iniziare il mattino: chiusura del mattino passata, pausa pranzo già fatta,
   /// oppure (11.12.2026) nessun lavoro di mattino e già l'ora di inizio del pomeriggio della
   /// Setup (13:00): chi comincia la giornata alle 14:00 lavora di pomeriggio. Chi ha iniziato
