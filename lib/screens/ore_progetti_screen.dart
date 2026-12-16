@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/app_sheet.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
@@ -100,7 +101,7 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
       return;
     }
 
-    final result = await showModalBottomSheet<TimeEntry>(
+    final result = await showAppSheet<TimeEntry>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

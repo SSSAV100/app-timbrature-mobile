@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../widgets/app_sheet.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -56,7 +57,7 @@ class _NoteSpeseScreenState extends State<NoteSpeseScreen> {
   }
 
   Future<void> _openAddSheet() async {
-    final result = await showModalBottomSheet<NotaSpesa>(
+    final result = await showAppSheet<NotaSpesa>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -222,7 +223,7 @@ class _AddNotaSpesaSheetState extends State<_AddNotaSpesaSheet> {
   }
 
   Future<void> _pickReceipt() async {
-    final source = await showModalBottomSheet<ImageSource>(
+    final source = await showAppSheet<ImageSource>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(

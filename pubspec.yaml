@@ -4,7 +4,7 @@ description: >
   integrata direttamente con Microsoft Dynamics 365 Business Central
   (nessun middleware esterno).
 publish_to: 'none'
-version: 0.21.0+58
+version: 0.22.0+59
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -57,6 +57,7 @@ dependencies:
   flutter_local_notifications: ^23.0.4
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
+  open_filex: ^5.0.0
 
 dev_dependencies:
   flutter_test:

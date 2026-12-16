@@ -33,7 +33,7 @@ class GpsGuard {
   /// Punto GPS per una timbratura (riga ore, Inizia, Termina…).
   /// Con il GPS obbligatorio: se mancano i permessi lo spiega e restituisce
   /// null (la timbratura NON va fatta); altrimenti aspetta il punto fino a 20
-  /// secondi mostrando "Rilevo la posizione…". Senza obbligo: come prima, punto
+  /// secondi (oltre 1,5 s mostra "Salvo la timbratura…"). Senza obbligo: come prima, punto
   /// facoltativo e mai bloccante.
   static Future<GpsFix?> captureForPunch(BuildContext context) async {
     if (!required) return LocationService.capture(required: false);
@@ -60,25 +60,34 @@ class GpsGuard {
       return null;
     }
 
-    // Attesa del punto (fino a 20 s), senza poter chiudere a metà.
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Row(
-            children: [
-              SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
-              SizedBox(width: 16),
-              Expanded(child: Text('Rilevo la posizione…')),
-            ],
+    // Attesa del punto (fino a 20 s), senza poter chiudere a metà. La finestra compare solo
+    // se il punto non arriva entro 1,5 s, con un testo neutro (richiesta di Michele,
+    // 16.12.2026: "Rilevo la posizione…" a ogni timbratura disturbava).
+    var dialogShown = false;
+    var done = false;
+    Future<void>.delayed(const Duration(milliseconds: 1500), () {
+      if (done || !context.mounted) return;
+      dialogShown = true;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: AlertDialog(
+            content: Row(
+              children: [
+                SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                SizedBox(width: 16),
+                Expanded(child: Text('Salvo la timbratura…')),
+              ],
+            ),
           ),
         ),
-      ),
-    );
+      );
+    });
     final fix = await LocationService.capture(required: true);
-    if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
+    done = true;
+    if (dialogShown && context.mounted) Navigator.of(context, rootNavigator: true).pop();
 
     if (context.mounted && fix.status != GpsStatus.ok) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(

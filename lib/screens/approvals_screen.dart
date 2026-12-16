@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/app_sheet.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
@@ -50,7 +51,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   }
 
   Future<void> _openDecisionSheet(ApprovalItem item) async {
-    final decided = await showModalBottomSheet<bool>(
+    final decided = await showAppSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -66,7 +67,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   }
 
   Future<void> _openVacationSheet(VacationApprovalItem item) async {
-    final decided = await showModalBottomSheet<bool>(
+    final decided = await showAppSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

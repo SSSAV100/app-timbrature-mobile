@@ -20,7 +20,16 @@ class TimbratureApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         home: const _StartupGate(),
-        builder: (context, child) => TabletFrame(child: child ?? const SizedBox()),
+        navigatorObservers: [TabletFrame.observer],
+        // Tutte le schermate stanno sopra la barra di sistema in basso (16.12.2026): con
+        // Android 15 l'app va da bordo a bordo e sul Galaxy Tab l'ultimo pulsante delle
+        // pagine (es. "Termina e salva bollettino") finiva sotto la barra delle app.
+        builder: (context, child) => TabletFrame(
+          child: ColoredBox(
+            color: AppTheme.light.scaffoldBackgroundColor,
+            child: SafeArea(top: false, left: false, right: false, child: child ?? const SizedBox()),
+          ),
+        ),
       ),
     );
   }

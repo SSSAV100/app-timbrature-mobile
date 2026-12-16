@@ -25,6 +25,7 @@ import '../services/permission_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/clock_card.dart';
 import '../widgets/module_tile.dart';
+import '../widgets/tablet_frame.dart';
 import 'approvals_screen.dart';
 import 'ferie_assenze_screen.dart';
 import 'login_screen.dart';
@@ -32,6 +33,7 @@ import 'note_spese_screen.dart';
 import 'project_report_screen.dart';
 import 'ore_progetti_screen.dart';
 import 'permissions_screen.dart';
+import '../services/service_documents.dart';
 import 'service_detail_screen.dart';
 import 'service_list_screen.dart';
 
@@ -116,8 +118,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// Tablet in orizzontale: la home può usare tutta la larghezza (TabletFrame).
+  Route<dynamic>? _route;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    TabletFrame.setWideRoute(_route);
+  }
+
   @override
   void dispose() {
+    TabletFrame.clearWideRoute(_route);
     WidgetsBinding.instance.removeObserver(this);
     ClockService.changes.removeListener(_loadTodaySummary);
     _connectivitySub?.cancel();
@@ -323,6 +336,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       final now = DateTime.now();
       final assignments = await BcApiService.instance.fetchServiceAssignments();
+      // Documenti dell'ufficio degli interventi di oggi e domani: scaricati subito, così il
+      // montatore li apre anche senza rete (16.12.2026).
+      final dayAfter = DateTime(now.year, now.month, now.day + 2);
+      ServiceDocuments.instance.prefetch({
+        for (final a in assignments)
+          if (a.allocationDate.isBefore(dayAfter)) a.orderNo,
+      });
       // Da fare = né terminati né riprogrammati (11.12.2026), con lo stato anche delle azioni
       // non ancora inviate.
       final open = <ServiceAssignment>[];
@@ -335,15 +355,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         if (state != ServiceState.finished && state != ServiceState.reschedule) open.add(a);
         // Iniziato e lasciato lì (es. Termina della timbratura chiuso alle 22:59): da chiudere.
         final clockedOn = punch != null && punch.target.orderNo == a.orderNo && punch.target.itemLineNo == a.itemLineNo;
-        if (state == ServiceState.inProgress && a.allocationDate.isBefore(endOfToday) && !clockedOn &&
+        if (state == ServiceState.inProgress &&
+            a.allocationDate.isBefore(endOfToday) &&
+            !clockedOn &&
             !unfinished.any((u) => u.orderNo == a.orderNo && u.itemLineNo == a.itemLineNo)) {
           unfinished.add(a);
         }
       }
       final today = open.where((a) =>
-          a.allocationDate.year == now.year &&
-          a.allocationDate.month == now.month &&
-          a.allocationDate.day == now.day);
+          a.allocationDate.year == now.year && a.allocationDate.month == now.month && a.allocationDate.day == now.day);
       // Prossimo intervento: il primo da fare da oggi in avanti, per giorno e ora pianificata.
       final startOfToday = DateTime(now.year, now.month, now.day);
       final upcoming = open.where((a) => !a.allocationDate.isBefore(startOfToday)).toList()
@@ -400,21 +420,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               await Future.wait([_loadProjects(), _loadCurrentUser(), _loadBranding(), _loadVacation()]);
               await _loadTodaySummary();
             },
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-              children: [
+            child: LayoutBuilder(builder: (context, constraints) {
+              final day = [
                 _buildHeader(),
                 const SizedBox(height: 12),
                 _buildTodaySummary(),
-                // Timbratura Inizia/Termina (Setup di BC, me.clockMode).
-                if (ClockService.enabled) ...[
-                  const SizedBox(height: 12),
-                  const ClockCard(),
-                ],
-                if (GpsGuard.required && _permissions != null && !_permissions!.locationOk) ...[
-                  const SizedBox(height: 12),
-                  _buildLocationWarning(),
-                ],
                 if (_userError != null) ...[
                   const SizedBox(height: 8),
                   Text(_userError!, style: const TextStyle(fontSize: 11, color: Colors.orange)),
@@ -423,70 +433,105 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 8),
                   Text(_loadError!, style: const TextStyle(fontSize: 11, color: Colors.orange)),
                 ],
-                const SizedBox(height: 24),
+              ];
+              final clock = [
+                // Timbratura Inizia/Termina (Setup di BC, me.clockMode).
+                if (ClockService.enabled) const ClockCard(),
+                if (GpsGuard.required && _permissions != null && !_permissions!.locationOk) ...[
+                  if (ClockService.enabled) const SizedBox(height: 12),
+                  _buildLocationWarning(),
+                ],
+              ];
+              final modules = [
                 const Text('Cosa vuoi fare?',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
                 const SizedBox(height: 12),
-                _buildTileGrid([
-                  ModuleTile(
-                    icon: Icons.work_outline_rounded,
-                    color: AppColors.primary,
-                    label: 'Ore progetti',
-                    subtitle: 'Registra le ore di lavoro',
-                    onTap: () => _open(const OreProgettiScreen()),
-                  ),
-                  ModuleTile(
-                    icon: Icons.assignment_outlined,
-                    color: const Color(0xFF0B7A9C),
-                    label: 'Bollettino a regia',
-                    subtitle: 'Materiale e manodopera',
-                    onTap: () => _open(const ProjectReportsScreen()),
-                  ),
-                  // Sezione Service: interventi assegnati dalla Dispatch Board,
-                  // solo per chi ha il modulo (flag "Tecnico Service" in BC).
-                  if (_currentUser?.hasServiceModule == true)
-                    ModuleTile(
-                      icon: Icons.build_outlined,
-                      color: const Color(0xFF0E8C78),
-                      label: 'Interventi',
-                      subtitle: _servicesToday == null || _servicesToday == 0
-                          ? 'Assistenza clienti'
-                          : '$_servicesToday da fare oggi',
-                      onTap: () => _open(const ServiceListScreen()),
+                _buildModules(),
+              ];
+              const padding = EdgeInsets.fromLTRB(20, 8, 20, 24);
+              // Tablet in orizzontale (16.12.2026): a sinistra la giornata (intestazione,
+              // prossimo intervento, ore e ferie), a destra timbratura e moduli, così non si
+              // scorre. Su telefono e in verticale una colonna, come prima.
+              if (constraints.maxWidth >= TabletFrame.wideMinWidth) {
+                return ListView(padding: padding, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: day)),
+                    const SizedBox(width: 24),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        ...clock,
+                        if (clock.isNotEmpty) const SizedBox(height: 20),
+                        ...modules,
+                      ]),
                     ),
-                  ModuleTile(
-                    icon: Icons.beach_access_outlined,
-                    color: const Color(0xFFD9692E),
-                    label: 'Ferie e assenze',
-                    subtitle: 'Ferie, malattia, infortunio',
-                    onTap: () => _open(const FerieAssenzeScreen()),
-                  ),
-                  if (_currentUser?.hasExpensesModule == true)
-                    ModuleTile(
-                      icon: Icons.receipt_long_outlined,
-                      color: const Color(0xFF6A52E0),
-                      label: 'Note spese',
-                      subtitle: 'Spese con ricevuta',
-                      onTap: () => _open(const NoteSpeseScreen()),
-                    ),
-                  if (_currentUser?.showsApprovals == true)
-                    ModuleTile(
-                      icon: Icons.fact_check_outlined,
-                      color: const Color(0xFFC98A0A),
-                      label: 'Approvazioni',
-                      subtitle: (_pendingApprovalsCount ?? 0) == 0
-                          ? 'Nessuna in attesa'
-                          : '${_pendingApprovalsCount!} in attesa',
-                      badgeCount: _pendingApprovalsCount,
-                      onTap: () => _open(const ApprovalsScreen()),
-                    ),
-                ]),
-              ],
-            ),
+                  ]),
+                ]);
+              }
+              return ListView(padding: padding, children: [
+                ...day,
+                if (clock.isNotEmpty) ...[const SizedBox(height: 12), ...clock],
+                const SizedBox(height: 24),
+                ...modules,
+              ]);
+            }),
           ),
         ),
       ),
     );
+  }
+
+  Widget _buildModules() {
+    return _buildTileGrid([
+      ModuleTile(
+        icon: Icons.work_outline_rounded,
+        color: AppColors.primary,
+        label: 'Ore progetti',
+        subtitle: 'Registra le ore di lavoro',
+        onTap: () => _open(const OreProgettiScreen()),
+      ),
+      ModuleTile(
+        icon: Icons.assignment_outlined,
+        color: const Color(0xFF0B7A9C),
+        label: 'Bollettino a regia',
+        subtitle: 'Materiale e manodopera',
+        onTap: () => _open(const ProjectReportsScreen()),
+      ),
+      // Sezione Service: interventi assegnati dalla Dispatch Board,
+      // solo per chi ha il modulo (flag "Tecnico Service" in BC).
+      if (_currentUser?.hasServiceModule == true)
+        ModuleTile(
+          icon: Icons.build_outlined,
+          color: const Color(0xFF0E8C78),
+          label: 'Interventi',
+          subtitle:
+              _servicesToday == null || _servicesToday == 0 ? 'Assistenza clienti' : '$_servicesToday da fare oggi',
+          onTap: () => _open(const ServiceListScreen()),
+        ),
+      ModuleTile(
+        icon: Icons.beach_access_outlined,
+        color: const Color(0xFFD9692E),
+        label: 'Ferie e assenze',
+        subtitle: 'Ferie, malattia, infortunio',
+        onTap: () => _open(const FerieAssenzeScreen()),
+      ),
+      if (_currentUser?.hasExpensesModule == true)
+        ModuleTile(
+          icon: Icons.receipt_long_outlined,
+          color: const Color(0xFF6A52E0),
+          label: 'Note spese',
+          subtitle: 'Spese con ricevuta',
+          onTap: () => _open(const NoteSpeseScreen()),
+        ),
+      if (_currentUser?.showsApprovals == true)
+        ModuleTile(
+          icon: Icons.fact_check_outlined,
+          color: const Color(0xFFC98A0A),
+          label: 'Approvazioni',
+          subtitle: (_pendingApprovalsCount ?? 0) == 0 ? 'Nessuna in attesa' : '${_pendingApprovalsCount!} in attesa',
+          badgeCount: _pendingApprovalsCount,
+          onTap: () => _open(const ApprovalsScreen()),
+        ),
+    ]);
   }
 
   /// Piastrelle a due per riga, tutte della stessa misura.
@@ -853,7 +898,7 @@ class _SummaryCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                   Text(label,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                 ],

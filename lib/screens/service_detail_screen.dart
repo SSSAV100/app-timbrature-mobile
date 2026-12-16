@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../widgets/app_sheet.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -19,6 +20,7 @@ import '../models/timesheet_entry.dart' show SyncStatus;
 import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
 import '../services/location_service.dart';
+import '../services/service_documents.dart';
 import '../services/sync_service.dart';
 import '../widgets/big_button.dart';
 import '../widgets/clock_card.dart';
@@ -53,9 +55,16 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
 
   ServiceAssignment get _a => widget.assignment;
 
+  /// Documenti dell'ufficio su questo ordine (16.12.2026): id scaricati sul telefono e
+  /// quello che si sta aprendo.
+  List<ServiceDocument> _docs = [];
+  Set<int> _docsOnPhone = {};
+  int? _openingDoc;
+
   @override
   void initState() {
     super.initState();
+    _loadDocuments();
     ClockService.changes.addListener(_loadActions);
     _loadActions().then((_) {
       if (!mounted) return;
@@ -74,6 +83,82 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   void dispose() {
     ClockService.changes.removeListener(_loadActions);
     super.dispose();
+  }
+
+  Future<void> _loadDocuments() async {
+    try {
+      final docs = await ServiceDocuments.instance.forOrder(_a.orderNo, refresh: true);
+      final onPhone = <int>{
+        for (final d in docs)
+          if (await ServiceDocuments.instance.isDownloaded(d)) d.id
+      };
+      if (mounted) {
+        setState(() {
+          _docs = docs;
+          _docsOnPhone = onPhone;
+        });
+      }
+      // Scarica subito gli altri, così si aprono anche senza rete.
+      for (final d in docs.where((d) => !onPhone.contains(d.id))) {
+        try {
+          await ServiceDocuments.instance.ensure(d);
+          if (mounted) setState(() => _docsOnPhone = {..._docsOnPhone, d.id});
+        } catch (_) {}
+      }
+    } catch (_) {
+      // Senza rete e senza copia: nessun documento da mostrare.
+    }
+  }
+
+  Future<void> _openDocument(ServiceDocument d) async {
+    setState(() => _openingDoc = d.id);
+    try {
+      final error = await ServiceDocuments.instance.open(d);
+      if (mounted) setState(() => _docsOnPhone = {..._docsOnPhone, d.id});
+      if (error != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Documento non ancora scaricato: serve la connessione per aprirlo la prima volta.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _openingDoc = null);
+    }
+  }
+
+  Widget _buildDocuments() {
+    IconData iconFor(ServiceDocument d) => d.isPdf
+        ? Icons.picture_as_pdf_outlined
+        : d.isImage
+            ? Icons.image_outlined
+            : Icons.insert_drive_file_outlined;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Documenti dell\'ufficio (${_docs.length})',
+            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        const SizedBox(height: 8),
+        for (final d in _docs)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: Icon(iconFor(d), color: AppColors.primary),
+              title: Text(d.fileName, maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                _docsOnPhone.contains(d.id) ? 'Sul telefono, si apre anche senza rete' : 'Da scaricare',
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: _openingDoc == d.id
+                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                  : const Icon(Icons.open_in_new),
+              onTap: _openingDoc == null ? () => _openDocument(d) : null,
+            ),
+          ),
+      ],
+    );
   }
 
   Future<void> _loadActions() async {
@@ -178,7 +263,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   }
 
   Future<void> _reschedule() async {
-    final result = await showModalBottomSheet<_RescheduleResult>(
+    final result = await showAppSheet<_RescheduleResult>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -209,7 +294,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   }
 
   Future<void> _addHours() async {
-    final payload = await showModalBottomSheet<Map<String, dynamic>>(
+    final payload = await showAppSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -222,7 +307,7 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
   }
 
   Future<void> _addMaterial() async {
-    final payload = await showModalBottomSheet<Map<String, dynamic>>(
+    final payload = await showAppSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -421,6 +506,10 @@ class _ServiceDetailScreenState extends State<ServiceDetailScreen> {
               ],
             ),
             const SizedBox(height: 24),
+            if (_docs.isNotEmpty) ...[
+              _buildDocuments(),
+              const SizedBox(height: 16),
+            ],
             if (_actions.isNotEmpty) ...[
               const Text('Registrato dall\'app', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               const SizedBox(height: 8),
@@ -736,7 +825,7 @@ class _RescheduleSheetState extends State<_RescheduleSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _controller,
-              autofocus: true,
+              autofocus: sheetAutofocus(context),
               maxLines: 3,
               decoration: InputDecoration(
                 labelText: 'Motivo (es. manca un pezzo, cliente assente)',

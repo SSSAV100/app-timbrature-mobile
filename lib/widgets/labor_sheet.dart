@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_sheet.dart';
+
 import '../core/theme.dart';
 
 /// Manodopera scritta a mano (nome + ore), solo documentazione: bollettino a regia
@@ -48,7 +50,7 @@ class _LaborSheetState extends State<LaborSheet> {
           const SizedBox(height: 16),
           TextField(
             controller: _nameController,
-            autofocus: true,
+            autofocus: sheetAutofocus(context),
             maxLength: 100,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(labelText: 'Operaio (nome e cognome)', counterText: ''),

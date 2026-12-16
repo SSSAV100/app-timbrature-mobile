@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_sheet.dart';
+
 import '../core/theme.dart';
 
 /// Materiale usato, a testo libero con la quantità (richiesta del cliente,
@@ -69,7 +71,7 @@ class _MaterialSheetState extends State<MaterialSheet> {
           const SizedBox(height: 16),
           TextField(
             controller: _descriptionController,
-            autofocus: true,
+            autofocus: sheetAutofocus(context),
             maxLength: 100,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(labelText: 'Descrizione (es. Tubo rame 15 mm)', counterText: ''),

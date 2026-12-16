@@ -311,6 +311,10 @@ Sezione Service, su ordini di assistenza standard di BC (vedi
   Le ore Service vanno sull'ordine (fattura), le ore stipendio su SwissSalary.
 - `POST /serviceMaterials`: `{orderNo, itemLineNo, description, quantity}` (testo libero dal 26.11.2026): riga di tipo Costo sull'ordine con il costo "materiale" della Setup; prezzo dall'ufficio.
 - `POST /serviceAttachments`: `{orderNo, fileName, fileBase64}`, allegato all'ordine (firma, foto, PDF).
+- `GET /serviceDocuments` (1.0.0.56): documenti dell'ufficio per il montatore, cioè gli allegati (Document Attachment)
+  degli ordini assegnati alla risorsa (stessa finestra di `serviceAssignments`), esclusi quelli mandati dall'app.
+  Campi `id, resourceNo, orderNo, fileName, fileExtension, attachedAt`; `contentBase64` solo con
+  `$filter=id eq N`. Con il server il filtro `resourceNo` lo mette il server, in AND con quello dell'app.
 - `GET /workTypes` (`code`, `description`), `GET /materialItems` (`no`, `description`, `unitOfMeasure`).
 - `serviceAssignments.startedAt`: inizio effettivo registrato da BC ("Inizia").
 - `serviceAssignments.quoteNo` (AL 1.0.0.55): "Nr. offerta" dell'ordine se in BC è attivo "Bollettino su offerta". Pieno = al Termina bollettino senza firma (materiale e manodopera extra, frase `me.serviceQuoteText` con %1 = offerta), PDF solo negli allegati; BC non mette maggiorazione né trasferta.

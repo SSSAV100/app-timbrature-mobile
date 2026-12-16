@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/app_sheet.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
@@ -232,7 +233,7 @@ class LunchBreakSheet extends StatefulWidget {
 
   /// Apre il pannello; true se la pausa è stata salvata.
   static Future<bool> open(BuildContext context, DateTime date) async {
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await showAppSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

@@ -25,7 +25,13 @@ const READ_FILTER: Record<string, ((emp: string, res: string) => string) | null>
   absenceStatuses: (emp) => `employeeNo eq ${odataString(emp)}`,
   clockPunches: (emp) => `employeeNo eq ${odataString(emp)}`,
   teamMembers: null,
+  // Documenti per il montatore (16.12.2026): allegati dell'ufficio sugli ordini assegnati.
+  serviceDocuments: (_emp, res) => `resourceNo eq ${odataString(res || '-')}`,
 };
+
+// Insiemi in cui il filtro dell'app (es. id eq 12 per scaricare un file) resta, in AND con
+// quello del dipendente: così può solo restringere, mai allargare.
+const KEEP_APP_FILTER = new Set(['serviceDocuments']);
 
 const WRITE_SETS = new Set([
   'timeEntries',
@@ -60,7 +66,11 @@ export async function bcProxy(request: HttpRequest, context: InvocationContext):
       if (!(entitySet in READ_FILTER)) return { status: 404, jsonBody: { error: 'Risorsa non disponibile.' } };
       const query = new URLSearchParams(request.query);
       const filter = READ_FILTER[entitySet];
-      if (filter) query.set('$filter', filter(claims.sub, claims.res));
+      if (filter) {
+        const forced = filter(claims.sub, claims.res);
+        const own = query.get('$filter');
+        query.set('$filter', own && KEEP_APP_FILTER.has(entitySet) ? `(${own}) and ${forced}` : forced);
+      }
       const qs = query.toString().replace(/%24/g, '$');
       response = await bcFetch(customer, qs ? `${path}?${qs}` : path, { method });
     } else if (method === 'POST' && WRITE_SETS.has(entitySet) && path === entitySet) {

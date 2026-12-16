@@ -112,6 +112,43 @@ class BcApiService {
     return rows.map(ServiceAssignment.fromJson).toList();
   }
 
+  /// Documenti per il montatore (16.12.2026): allegati dell'ufficio sugli ordini assegnati,
+  /// senza il contenuto. Senza rete: l'ultimo elenco letto.
+  Future<List<Map<String, dynamic>>> fetchServiceDocuments() async {
+    try {
+      final headers = await _authHeaders();
+      final response =
+          await http.get(Uri.parse('${AuthService.instance.apiBaseUrl}/serviceDocuments'), headers: headers);
+      _throwIfNotOk(response);
+      final rows = _values(response);
+      await LocalFiles.writeCache('service_documents.json', jsonEncode(rows));
+      return rows;
+    } catch (e) {
+      if (e is BcApiException && e.statusCode != null && e.statusCode != 404) rethrow;
+      final cached = await LocalFiles.readCache('service_documents.json');
+      if (cached == null) {
+        // 404: BC senza la 1.0.0.56 (o server non aggiornato): nessun documento.
+        if (e is BcApiException && e.statusCode == 404) return const [];
+        rethrow;
+      }
+      return (jsonDecode(cached) as List<dynamic>).cast<Map<String, dynamic>>();
+    }
+  }
+
+  /// Contenuto di un documento (byte del file).
+  Future<Uint8List> fetchServiceDocumentContent(int id) async {
+    final headers = await _authHeaders();
+    final response = await http.get(
+      Uri.parse('${AuthService.instance.apiBaseUrl}/serviceDocuments?\$filter=${Uri.encodeComponent('id eq $id')}'),
+      headers: headers,
+    );
+    _throwIfNotOk(response);
+    final rows = _values(response);
+    final content = rows.isEmpty ? '' : rows.first['contentBase64'] as String? ?? '';
+    if (content.isEmpty) throw BcApiException('Documento non disponibile.');
+    return base64Decode(content);
+  }
+
   Future<List<WorkType>> fetchWorkTypes() async {
     final rows = await _getWithCache('workTypes', 'work_types.json');
     return rows.map(WorkType.fromJson).toList();

@@ -19,8 +19,21 @@ class BigButton extends StatelessWidget {
     this.secondary = false,
   });
 
+  /// Con i caratteri di sistema molto grandi (impostazioni del telefono) i pulsanti, già a
+  /// 18 punti, crescono al massimo di [maxTextScale]: oltre, "Inizia pomeriggio" veniva
+  /// tagliato ("Inizia pomer…") sul Galaxy Z Flip (16.12.2026). Il testo va a capo su due righe.
+  static const maxTextScale = 1.15;
+
   @override
   Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    return MediaQuery(
+      data: mq.copyWith(textScaler: mq.textScaler.clamp(maxScaleFactor: maxTextScale)),
+      child: Builder(builder: _build),
+    );
+  }
+
+  Widget _build(BuildContext context) {
     final text = Text(
       label,
       textAlign: TextAlign.center,

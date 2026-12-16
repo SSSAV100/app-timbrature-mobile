@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../widgets/app_sheet.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
@@ -262,7 +263,7 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
   }
 
   Future<void> _addMaterial() async {
-    final material = await showModalBottomSheet<Map<String, dynamic>>(
+    final material = await showAppSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -273,7 +274,7 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
   }
 
   Future<void> _addLabor() async {
-    final labor = await showModalBottomSheet<Map<String, dynamic>>(
+    final labor = await showAppSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

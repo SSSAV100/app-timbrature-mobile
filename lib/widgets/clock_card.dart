@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'app_sheet.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
@@ -179,7 +180,7 @@ class ClockActions {
   }
 
   static Future<void> _closeService(BuildContext context, ClockPunch open) async {
-    final choice = await showModalBottomSheet<ServiceCloseAction>(
+    final choice = await showAppSheet<ServiceCloseAction>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -593,7 +594,7 @@ class TeamPickerSheet extends StatefulWidget {
   const TeamPickerSheet({super.key, required this.selected});
 
   static Future<List<TeamMember>?> open(BuildContext context, List<TeamMember> selected) =>
-      showModalBottomSheet<List<TeamMember>>(
+      showAppSheet<List<TeamMember>>(
         context: context,
         isScrollControlled: true,
         backgroundColor: AppColors.surface,
@@ -712,7 +713,7 @@ class ClockTargetSheet extends StatefulWidget {
   final DayPart part;
   const ClockTargetSheet({super.key, required this.part});
 
-  static Future<ClockTargetChoice?> open(BuildContext context, DayPart part) => showModalBottomSheet<ClockTargetChoice>(
+  static Future<ClockTargetChoice?> open(BuildContext context, DayPart part) => showAppSheet<ClockTargetChoice>(
         context: context,
         isScrollControlled: true,
         backgroundColor: AppColors.surface,

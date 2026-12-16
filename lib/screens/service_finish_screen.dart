@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import '../widgets/app_sheet.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
@@ -92,7 +93,7 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
       widget.actions.where((a) => a.kind == ServiceActionKind.material).toList();
 
   Future<void> _addExtraMaterial() async {
-    final payload = await showModalBottomSheet<Map<String, dynamic>>(
+    final payload = await showAppSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -103,7 +104,7 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
   }
 
   Future<void> _addExtraLabor() async {
-    final labor = await showModalBottomSheet<Map<String, dynamic>>(
+    final labor = await showAppSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -324,7 +325,7 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
         ));
       }
 
-      // Materiale extra aggiunto qui (bollettino su offerta): come quello del pulsante Materiale.
+      // Materiale aggiunto qui (Termina normale o bollettino su offerta): come quello del pulsante Materiale.
       for (final m in _extraMaterials) {
         await _queue(ServiceActionKind.material, m);
         pdfActions.add(ServiceAction(
@@ -417,6 +418,7 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: 'Ore da fatturare',
+              helperMaxLines: 4,
               helperText: _openPunch != null
                   ? _teamOpen > 0
                       ? 'Da fatturare al cliente, solo per te. Termina anche la timbratura in corso tua e della '
@@ -521,17 +523,31 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
     );
   }
 
+  Widget _sectionHeader(String title, VoidCallback onAdd) => Row(children: [
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+        TextButton.icon(onPressed: onAdd, icon: const Icon(Icons.add, size: 18), label: const Text('Aggiungi')),
+      ]);
+
+  Widget _sectionRow(String text, VoidCallback? onRemove) => Row(children: [
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+        if (onRemove != null)
+          IconButton(icon: const Icon(Icons.close, size: 18), onPressed: onRemove, visualDensity: VisualDensity.compact),
+      ]);
+
+  /// Materiale già registrato (pulsante Materiale del dettaglio) più quello aggiunto qui.
+  /// Anche sul Termina normale (16.12.2026): con il Termina dalla home il tecnico non passa
+  /// dal dettaglio e prima non poteva più mettere il materiale.
+  List<Widget> _buildMaterialSection(String title, String emptyText) => [
+        _sectionHeader(title, _addExtraMaterial),
+        for (final m in _recordedMaterials) _sectionRow(MaterialSheet.label(m.payload), null),
+        for (var i = 0; i < _extraMaterials.length; i++)
+          _sectionRow(MaterialSheet.label(_extraMaterials[i]), () => setState(() => _extraMaterials.removeAt(i))),
+        if (_recordedMaterials.isEmpty && _extraMaterials.isEmpty)
+          Text(emptyText, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+      ];
+
   /// Bollettino su offerta: frase con l'offerta, materiale e manodopera extra.
   List<Widget> _buildQuoteSections() {
-    Widget header(String title, VoidCallback onAdd) => Row(children: [
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
-          TextButton.icon(onPressed: onAdd, icon: const Icon(Icons.add, size: 18), label: const Text('Aggiungi')),
-        ]);
-    Widget row(String text, VoidCallback? onRemove) => Row(children: [
-          Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
-          if (onRemove != null)
-            IconButton(icon: const Icon(Icons.close, size: 18), onPressed: onRemove, visualDensity: VisualDensity.compact),
-        ]);
     return [
       const SizedBox(height: 16),
       Container(
@@ -545,16 +561,11 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
         child: Text(_quoteText, style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic)),
       ),
       const SizedBox(height: 12),
-      header('Materiale extra', _addExtraMaterial),
-      for (final m in _recordedMaterials) row(MaterialSheet.label(m.payload), null),
-      for (var i = 0; i < _extraMaterials.length; i++)
-        row(MaterialSheet.label(_extraMaterials[i]), () => setState(() => _extraMaterials.removeAt(i))),
-      if (_recordedMaterials.isEmpty && _extraMaterials.isEmpty)
-        const Text('Nessun materiale extra.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+      ..._buildMaterialSection('Materiale extra', 'Nessun materiale extra.'),
       const SizedBox(height: 8),
-      header('Manodopera extra', _addExtraLabor),
+      _sectionHeader('Manodopera extra', _addExtraLabor),
       for (var i = 0; i < _extraLabor.length; i++)
-        row('${_extraLabor[i]['workerName']} · ${_format((_extraLabor[i]['hours'] as num).toDouble())} h',
+        _sectionRow('${_extraLabor[i]['workerName']} · ${_format((_extraLabor[i]['hours'] as num).toDouble())} h',
             () => setState(() => _extraLabor.removeAt(i))),
       if (_extraLabor.isEmpty)
         const Text('Nessuna manodopera extra.', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
@@ -618,6 +629,10 @@ class _ServiceFinishScreenState extends State<ServiceFinishScreen> {
             ],
           ),
           if (_quote) ..._buildQuoteSections(),
+          if (!_quote) ...[
+            const SizedBox(height: 16),
+            ..._buildMaterialSection('Materiale', 'Nessun materiale.'),
+          ],
           // Trasferta della zona: il cliente la vede e la firma (26.11.2026).
           if (!_quote && _a.travelFeeAmount > 0) ...[
             const SizedBox(height: 16),
