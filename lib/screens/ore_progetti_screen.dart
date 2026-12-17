@@ -188,8 +188,13 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
               const Text('Timbrature', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               const SizedBox(height: 6),
               ClockPunchList(date: _selectedDate),
-              const SizedBox(height: 8),
-              const Text('Righe ore', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              // Righe ore = ore inserite a mano (Dalle-Alle, app precedenti): con la timbratura la
+              // lista è vuota e "Nessuna ora" faceva pensare che le timbrature non fossero salvate
+              // (17.12.2026). Si mostra solo se ce ne sono.
+              if (_entries.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const Text('Righe ore', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              ],
             ] else
               _buildLunchRow(),
             const SizedBox(height: 16),
@@ -202,6 +207,8 @@ class _OreProgettiScreenState extends State<OreProgettiScreen> {
                 padding: EdgeInsets.symmetric(vertical: 24),
                 child: Center(child: CircularProgressIndicator()),
               )
+            else if (_entries.isEmpty && clockMode)
+              const SizedBox.shrink()
             else if (_entries.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 24),

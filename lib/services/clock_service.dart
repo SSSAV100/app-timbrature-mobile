@@ -171,6 +171,13 @@ class ClockService {
     final punches = await punchesFor(now);
     if (await _hasPause(now, punches)) return 'La pausa pranzo di oggi è già timbrata.';
     if (!await _hasMorningWork(now, punches)) return 'Senza ore di mattino la pausa pranzo non serve.';
+    // Non prima dell'inizio della finestra della pausa della Setup (12:00): BC la manderebbe
+    // in approvazione come "Da verificare" (17.12.2026).
+    final earliest = DayRules.current.lunchEarliestStart;
+    if (now.isBefore(_at(now, earliest))) {
+      return 'La pausa pranzo si può iniziare dalle ${earliest.hour.toString().padLeft(2, '0')}:'
+          '${earliest.minute.toString().padLeft(2, '0')}.';
+    }
     return null;
   }
 
