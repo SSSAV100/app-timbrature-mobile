@@ -499,7 +499,10 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
           ]),
           const SizedBox(height: 8),
           body,
-          if (TeamService.isLeader || _memberOpen.isNotEmpty) ...[
+          // Squadra solo sugli interventi (18.12.2026): nascosta mentre si lavora su un progetto
+          // (o in pausa senza la squadra); visibile prima di iniziare, per sceglierla.
+          if (_memberOpen.isNotEmpty ||
+              (TeamService.isLeader && (open == null || open.source == ClockSource.service))) ...[
             const SizedBox(height: 12),
             _buildTeam(),
           ],
@@ -542,7 +545,9 @@ class _ClockCardState extends State<ClockCard> with WidgetsBindingObserver {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                _team.isEmpty ? 'Squadra: solo tu' : 'Squadra: $names',
+                _open == null
+                    ? (_team.isEmpty ? 'Squadra per gli interventi: solo tu' : 'Squadra per gli interventi: $names')
+                    : (_team.isEmpty ? 'Squadra: solo tu' : 'Squadra: $names'),
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ),
@@ -654,7 +659,8 @@ class _TeamPickerSheetState extends State<TeamPickerSheet> {
               const Text('Squadra di oggi', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               const SizedBox(height: 4),
               const Text(
-                'Inizia, Termina e pausa valgono per tutta la squadra. Chi aggiungi mentre lavori inizia ora.',
+                'Solo per gli interventi: Inizia, Termina e pausa valgono per tutta la squadra. Sui progetti '
+                'timbri solo tu. Chi aggiungi mentre lavori su un intervento inizia ora.',
                 style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 8),

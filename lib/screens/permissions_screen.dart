@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../core/gps_guard.dart';
 import '../core/theme.dart';
+import '../models/app_user.dart';
+import '../services/notification_service.dart';
 import '../services/clock_service.dart';
 import '../services/permission_service.dart';
 
@@ -111,6 +115,22 @@ class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindi
                     buttonText: 'Consenti',
                     onPressed: () async {
                       await PermissionService.requestNotifications();
+                      await _refresh();
+                    },
+                  ),
+                ],
+                // Promemoria Inizia degli interventi puntuali (Android, 18.12.2026).
+                if (Platform.isAndroid && AppUser.current?.hasServiceModule == true) ...[
+                  const SizedBox(height: 12),
+                  _PermissionCard(
+                    icon: Icons.alarm_outlined,
+                    title: 'Sveglie e promemoria',
+                    why: 'Ti ricorda di premere Inizia, all\'orario giusto, quando un intervento doveva già iniziare.',
+                    ok: s.exactAlarmsGranted,
+                    statusText: s.exactAlarmsGranted ? 'Consentite' : 'Non consentite',
+                    buttonText: 'Consenti',
+                    onPressed: () async {
+                      await NotificationService.requestExact();
                       await _refresh();
                     },
                   ),

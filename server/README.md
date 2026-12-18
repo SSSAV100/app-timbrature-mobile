@@ -24,8 +24,35 @@ Solution `1441bb2f-4b09-496e-ab65-29a7d321f41e`, regione **Svizzera Nord**.
 
 Segreti, solo nel Key Vault e letti dalla Function tramite la sua identità gestita
 (ruolo *Key Vault Secrets User*):
-- `bc-client-secret`: segreto della registrazione app, scade dopo 1 anno (rinnovo: `az ad app credential reset`);
+- `bc-client-secret`: segreto della registrazione app, scade dopo 1 anno. Rinnovo con
+  `az ad app credential reset --append` (**sempre `--append`**: senza, cancella anche il segreto dell'altro server);
 - `jwt-signing-key`: chiave per firmare i pass dell'app.
+
+### Produzione (18.12.2026)
+
+Sottoscrizione **SolTime Produzione** (MCA, profilo "Salary Solution SA", sezione fattura "SolTime Produzione").
+
+| Risorsa | Nome |
+|---|---|
+| Gruppo di risorse | `rg-soltime-prod` (Switzerland North) |
+| Function App (Flex Consumption, Node 22, solo HTTPS) | `func-soltime-prod` → `https://func-soltime-prod.azurewebsites.net` |
+| Archiviazione | `stsoltimeprodob71v` |
+| Application Insights / Log Analytics | `appi-soltime-prod` / `log-soltime-prod` |
+| Key Vault (RBAC) | `kv-soltime-prod-ob71v` |
+
+Stessa registrazione app Entra del server di sviluppo, con un suo segreto "SolTime prod" (scade il
+18.12.2028). Nel Key Vault anche la chiave di firma Android (`android-keystore-base64`,
+`android-keystore-password`). `EXPOSE_ERRORS` assente. `CUSTOMERS` solo CRIVELLI.
+
+Deploy: come sotto, con `-g rg-soltime-prod -n func-soltime-prod --subscription "SolTime Produzione"`.
+
+Blocco dei tentativi di login (`src/lib/lockout.ts`): 5 errori in 15 minuti per codice azienda + nome utente = 15 minuti
+di blocco (429). Tabella `loginattempts` nell'archivio della Function (AzureWebJobsStorage).
+
+Aggiornamenti Android (`src/functions/appUpdate.ts`): contenitore privato `apk` nell'archivio di produzione con gli APK
+e `latest.json` (`{"version":"0.23.1","build":63,"minBuild":0,"file":"SolTime-0.23.1-63.apk","notes":""}`).
+`GET /api/app/latest` e `GET /api/app/download` (link di 15 minuti) solo con il pass dell'app. Per pubblicare una
+versione: `az storage blob upload` dell'APK e poi di `latest.json` (prima l'APK).
 
 Impostazioni della Function: `BC_CLIENT_ID`, `BC_CLIENT_SECRET` e `JWT_SIGNING_KEY` (riferimenti al
 Key Vault), `CUSTOMERS` = mappa *codice azienda → tenant, ambiente, società BC* (per ora `DEMO`

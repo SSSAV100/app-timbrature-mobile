@@ -19,6 +19,10 @@ class PermissionsState {
   /// Notifiche (promemoria della timbratura Inizia/Termina, 07.12.2026).
   final bool notificationsGranted;
 
+  /// Android: "Sveglie e promemoria" (allarmi esatti), per i promemoria Inizia degli
+  /// interventi puntuali (18.12.2026). Sempre true su iOS.
+  final bool exactAlarmsGranted;
+
   const PermissionsState({
     required this.locationServiceOn,
     required this.locationGranted,
@@ -27,6 +31,7 @@ class PermissionsState {
     required this.cameraGranted,
     required this.cameraDeniedForever,
     required this.notificationsGranted,
+    this.exactAlarmsGranted = true,
   });
 
   /// Si può timbrare con il GPS obbligatorio.
@@ -57,6 +62,7 @@ class PermissionService {
       cameraGranted: camera.isGranted || camera.isLimited,
       cameraDeniedForever: camera.isPermanentlyDenied || camera.isRestricted,
       notificationsGranted: await NotificationService.isGranted(),
+      exactAlarmsGranted: await NotificationService.canScheduleExact(),
     );
   }
 

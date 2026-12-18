@@ -262,10 +262,15 @@ class ClockService {
     DateTime? at,
   }) async {
     final now = at ?? DateTime.now();
+    final leader = TeamService.isLeader;
+    // La squadra timbra solo sugli interventi (richiesta del cliente, 18.12.2026): su un
+    // progetto timbra solo il caposquadra. La pausa vale per la squadra solo se in quel
+    // momento la squadra stava lavorando (cioè su un intervento).
+    final membersWorking = leader && (await openMemberPunches()).isNotEmpty;
+    final teamWork = target.source == ClockSource.service || (target.source == ClockSource.pausa && membersWorking);
     final open = await openPunch();
     if (open != null) await _close(open, now, fix: fix, sync: false);
-    final leader = TeamService.isLeader;
-    final team = leader ? await TeamService.todayTeam() : const <TeamMember>[];
+    final team = leader && teamWork ? await TeamService.todayTeam() : const <TeamMember>[];
     final punch = ClockPunch(
       punchId: _uuid.v4(),
       target: target,
@@ -275,6 +280,9 @@ class ClockService {
     );
     await LocalDbService.instance.saveClockPunch(punch);
     await _queue(punch, _payload(punch, 'start', now, fix: fix));
+    if (target.source == ClockSource.service && target.orderNo != null) {
+      await NotificationService.cancelServiceReminders(target.orderNo!, target.itemLineNo ?? 0);
+    }
     await NotificationService.scheduleForOpenPunch(
       isPause: punch.isPause,
       start: now,
@@ -326,7 +334,8 @@ class ClockService {
       }
     }
     final open = await openPunch();
-    if (open != null && !open.fromLeader) {
+    // Chi entra in squadra mentre si lavora inizia solo se è un intervento (18.12.2026).
+    if (open != null && !open.fromLeader && open.source == ClockSource.service) {
       final running = (await openMemberPunches()).map((p) => p.personKey).toSet();
       for (final m in team) {
         if (running.contains(m.key)) continue;

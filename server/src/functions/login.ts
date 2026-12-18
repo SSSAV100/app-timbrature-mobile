@@ -3,6 +3,7 @@ import { getCustomer } from '../lib/config';
 import { bcFetch, odataString } from '../lib/bc';
 import { verifyPassword } from '../lib/password';
 import { issueToken } from '../lib/token';
+import { clearFailures, LOCK_MINUTES, lockedMinutes, recordFailure } from '../lib/lockout';
 
 // POST /api/login  { company, username, password }
 // Verifica utente e password sulla scheda dipendente SwissSalary (appLogins in
@@ -21,6 +22,23 @@ const failed = (): HttpResponseInit => ({
   jsonBody: { error: 'Codice azienda, nome utente o password non corretti.' },
 });
 
+const locked = (minutes: number): HttpResponseInit => ({
+  status: 429,
+  jsonBody: {
+    error: `Troppi tentativi sbagliati: accesso bloccato, riprova tra ${minutes} minut${minutes === 1 ? 'o' : 'i'}. Se non ricordi la password chiedi all'ufficio una password nuova.`,
+  },
+});
+
+// Blocco dei tentativi: un errore della tabella non deve impedire il login.
+async function safe<T>(context: InvocationContext, fn: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    context.error('Blocco tentativi non disponibile', e);
+    return fallback;
+  }
+}
+
 export async function login(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
   let body: { company?: string; username?: string; password?: string };
   try {
@@ -38,6 +56,12 @@ export async function login(request: HttpRequest, context: InvocationContext): P
     // Stesso messaggio di una password sbagliata: non si rivela se il codice esiste.
     await new Promise((r) => setTimeout(r, 400));
     return failed();
+  }
+
+  const wait = await safe(context, () => lockedMinutes(company, username), 0);
+  if (wait > 0) {
+    context.warn(`Login bloccato: ${company.toUpperCase()} / ${username.toUpperCase()}`);
+    return locked(wait);
   }
 
   try {
@@ -61,8 +85,14 @@ export async function login(request: HttpRequest, context: InvocationContext): P
     const user = rows[0];
     if (!user || !verifyPassword(password, user.passwordSalt, user.passwordHash)) {
       await new Promise((r) => setTimeout(r, 400));
+      const nowLocked = await safe(context, () => recordFailure(company, username), false);
+      if (nowLocked) {
+        context.warn(`Login bloccato dopo troppi errori: ${company.toUpperCase()} / ${username.toUpperCase()}`);
+        return locked(LOCK_MINUTES);
+      }
       return failed();
     }
+    await safe(context, () => clearFailures(company, username), undefined);
 
     const { token, expiresAt } = issueToken({ sub: user.employeeId, cust: company.toUpperCase(), res: user.resourceNo ?? '' });
     context.log(`Login ok: ${company.toUpperCase()} / ${user.employeeId}`);

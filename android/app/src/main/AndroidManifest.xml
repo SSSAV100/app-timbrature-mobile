@@ -11,6 +11,11 @@
          RECEIVE_BOOT_COMPLETED le riprogramma dopo un riavvio del telefono. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Promemoria "Inizia" degli interventi all'orario giusto (18.12.2026). USE_EXACT_ALARM
+         (Android 13+) è concesso da solo: l'app è distribuita come APK, non da Play Store, dove
+         è riservato alle app sveglia/calendario. SCHEDULE_EXACT_ALARM per Android 12. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <application
         android:label="SolTime"
         android:name="${applicationName}"

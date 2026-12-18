@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 
 import '../core/local_files.dart';
+import '../models/app_user.dart';
 import 'bc_api_service.dart';
 import 'clock_service.dart';
 
@@ -53,7 +54,10 @@ class TeamService {
   static List<TeamMember> members = [];
 
   /// Caposquadra con la timbratura Inizia/Termina attiva.
-  static bool get isLeader => canClockForOthers && ClockService.enabled;
+  // La squadra vale solo sugli interventi (richiesta del cliente, 18.12.2026): senza il
+  // modulo Service niente squadra. Utente non ancora letto = come prima.
+  static bool get isLeader =>
+      canClockForOthers && ClockService.enabled && AppUser.current?.hasServiceModule != false;
 
   /// Aumenta a ogni cambio della squadra di oggi.
   static final ValueNotifier<int> changes = ValueNotifier<int>(0);

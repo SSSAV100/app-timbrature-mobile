@@ -1,3 +1,13 @@
+import java.util.Properties
+
+// Chiave di firma di rilascio (18.12.2026): android/key.properties, fuori da git, punta al
+// keystore in ~/.soltime. Copia nel Key Vault di produzione (android-keystore-base64,
+// android-keystore-password). Senza key.properties la release resta firmata con la chiave debug.
+val keystoreProperties = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -40,11 +50,21 @@ android {
         manifestPlaceholders["appAuthRedirectScheme"] = "msauth.com.salarysolution.appTimbrature"
     }
 
+    signingConfigs {
+        create("release") {
+            if (keystoreProperties.isNotEmpty()) {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keystoreProperties.isNotEmpty()) signingConfigs.getByName("release")
+                else signingConfigs.getByName("debug")
         }
     }
 }

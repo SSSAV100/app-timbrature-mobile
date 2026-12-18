@@ -10,6 +10,6 @@
   "customApiPublisher": "salarysolution",
   "customApiGroup": "timbrature",
   "customApiVersion": "v1.0",
-  "loginServerUrl": "https://func-apptimbrature-dev.azurewebsites.net/api",
-  "defaultCompanyCode": "DEMO"
+  "loginServerUrl": "https://func-soltime-prod.azurewebsites.net/api",
+  "defaultCompanyCode": "CRIVELLI"
 }

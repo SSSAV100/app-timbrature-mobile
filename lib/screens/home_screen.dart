@@ -34,6 +34,9 @@ import 'project_report_screen.dart';
 import 'ore_progetti_screen.dart';
 import 'permissions_screen.dart';
 import '../services/service_documents.dart';
+import '../services/service_reminders.dart';
+import '../services/update_service.dart';
+import '../widgets/update_banner.dart';
 import 'service_detail_screen.dart';
 import 'service_list_screen.dart';
 
@@ -80,12 +83,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // Timbratura Inizia/Termina: le ore di oggi cambiano a ogni Inizia/Termina.
     ClockService.changes.addListener(_loadTodaySummary);
+    NotificationService.pendingService.addListener(_openPendingService);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openPendingService());
     _checkPermissions(atStartup: true);
     _loadProjects();
     _loadCurrentUser();
     _loadBranding();
     _loadTodaySummary();
     _loadVacation();
+    UpdateService.check(force: true);
 
     // Ogni volta che la connessione torna disponibile, invia quanto
     // registrato offline (vedi SyncService).
@@ -97,9 +103,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     SyncService.instance.syncAll();
   }
 
+  /// Tocco su un promemoria "Inizia": apre l'intervento (dagli interventi in memoria,
+  /// anche senza rete).
+  Future<void> _openPendingService() async {
+    final key = NotificationService.pendingService.value;
+    if (key == null || !mounted) return;
+    NotificationService.pendingService.value = null;
+    try {
+      final list = await BcApiService.instance.fetchServiceAssignments();
+      final a = list.where((x) => NotificationService.serviceKey(x.orderNo, x.itemLineNo) == key).firstOrNull;
+      if (a == null || !mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ServiceDetailScreen(assignment: a)));
+    } catch (_) {}
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _checkPermissions();
+    if (state == AppLifecycleState.resumed) {
+      _checkPermissions();
+      UpdateService.check();
+    }
   }
 
   /// Con "GPS obbligatorio": all'avvio, se manca qualcosa, la schermata
@@ -108,7 +131,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final state = await PermissionService.check();
     if (!mounted) return;
     setState(() => _permissions = state);
-    final missing = (GpsGuard.required && !state.allOk) || (ClockService.enabled && !state.notificationsGranted);
+    final missing = (GpsGuard.required && !state.allOk) ||
+        (ClockService.enabled && !state.notificationsGranted) ||
+        (AppUser.current?.hasServiceModule == true && !state.exactAlarmsGranted);
     if (atStartup && missing && !PermissionsScreen.shownThisSession) {
       PermissionsScreen.shownThisSession = true;
       await Navigator.of(context).push(
@@ -133,6 +158,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     TabletFrame.clearWideRoute(_route);
     WidgetsBinding.instance.removeObserver(this);
     ClockService.changes.removeListener(_loadTodaySummary);
+    NotificationService.pendingService.removeListener(_openPendingService);
     _connectivitySub?.cancel();
     super.dispose();
   }
@@ -239,6 +265,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _finishSignOut() async {
     await AuthService.instance.signOut();
     await NotificationService.cancelOpenPunch();
+    await NotificationService.scheduleServiceReminders(const []);
     await LocalDbService.instance.clearAll();
     await LocalFiles.clearCache();
     TeamService.reset();
@@ -336,6 +363,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       final now = DateTime.now();
       final assignments = await BcApiService.instance.fetchServiceAssignments();
+      unawaited(ServiceReminders.update(assignments));
       // Documenti dell'ufficio degli interventi di oggi e domani: scaricati subito, così il
       // montatore li apre anche senza rete (16.12.2026).
       final dayAfter = DateTime(now.year, now.month, now.day + 2);
@@ -424,6 +452,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               final day = [
                 _buildHeader(),
                 const SizedBox(height: 12),
+                // Nuova versione Android sul server di login (0.23.0).
+                const UpdateBanner(),
                 _buildTodaySummary(),
                 if (_userError != null) ...[
                   const SizedBox(height: 8),

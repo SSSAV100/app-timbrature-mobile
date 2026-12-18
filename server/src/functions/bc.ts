@@ -7,9 +7,18 @@ import { verifyToken } from '../lib/token';
 // inoltrate al BC del cliente, a nome del dipendente del pass.
 // - lettura: il server filtra per il dipendente dove serve (BC non ha l'utente);
 // - inserimento: il server mette employeeId nel corpo (BC lo accetta solo dal server);
-// - approvazioni e appLogins non sono disponibili da qui.
+// - approvazioni (1.0.0.57): in lettura il server indica a BC chi guarda (viewerEmployeeNo),
+//   nelle decisioni (PATCH) chi decide (employeeId); BC le mostra e le accetta solo se il
+//   dipendente è approvatore ("Utente BC" sulla scheda). appLogins non è disponibile da qui.
 
 // Insiemi di entità permessi e filtro per dipendente da imporre in lettura.
+// Campo FlowFilter "SS Viewer Employee No." delle pagine delle approvazioni (nome OData
+// verificato su BC il 18.12.2026: senza suffisso _FilterOnly).
+const VIEWER_FILTER = 'viewerEmployeeNo';
+
+// Decisioni sulle approvazioni: PATCH su un solo record, chiave numerica.
+const DECISION_PATH = /^(approvalDecisions|vacationDecisions)\(\d+\)$/;
+
 const READ_FILTER: Record<string, ((emp: string, res: string) => string) | null> = {
   me: (emp) => `employeeId eq ${odataString(emp)}`,
   vacationBalances: (emp) => `employeeNo eq ${odataString(emp)}`,
@@ -19,9 +28,9 @@ const READ_FILTER: Record<string, ((emp: string, res: string) => string) | null>
   workTypes: null,
   materialItems: null,
   companyBranding: null,
-  pendingApprovals: null,
+  pendingApprovals: (emp) => `${VIEWER_FILTER} eq ${odataString(emp)}`,
   vacationApprovers: null,
-  vacationApprovals: null,
+  vacationApprovals: (emp) => `${VIEWER_FILTER} eq ${odataString(emp)}`,
   absenceStatuses: (emp) => `employeeNo eq ${odataString(emp)}`,
   clockPunches: (emp) => `employeeNo eq ${odataString(emp)}`,
   teamMembers: null,
@@ -77,8 +86,15 @@ export async function bcProxy(request: HttpRequest, context: InvocationContext):
       const body = (await request.json()) as Record<string, unknown>;
       body.employeeId = claims.sub;
       response = await bcFetch(customer, path, { method, body: JSON.stringify(body) });
+    } else if (method === 'PATCH' && DECISION_PATH.test(path)) {
+      const body = (await request.json()) as Record<string, unknown>;
+      body.employeeId = claims.sub;
+      response = await bcFetch(customer, path, {
+        method,
+        body: JSON.stringify(body),
+        ifMatch: request.headers.get('if-match') ?? '*',
+      });
     } else {
-      // Es. PATCH approvalDecisions: le approvazioni sono solo per gli utenti BC.
       return { status: 403, jsonBody: { error: 'Operazione non disponibile con il login utente e password.' } };
     }
 

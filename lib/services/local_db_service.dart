@@ -8,6 +8,7 @@ import '../models/nota_spesa.dart';
 import '../models/service_action.dart';
 import '../models/time_entry.dart';
 import '../models/timesheet_entry.dart';
+import 'notification_service.dart';
 
 /// Database locale (SQLite) usato esclusivamente come coda temporanea per
 /// tutto ciò che viene registrato offline (timbrature, righe ore,
@@ -358,6 +359,10 @@ class LocalDbService {
   Future<void> saveServiceAction(ServiceAction action) async {
     final db = await database;
     await db.insert('pending_service_actions', action.toDbMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    // Inizia, Termina o riprogramma: niente più promemoria "Inizia" (18.12.2026).
+    if (action.kind == ServiceActionKind.event) {
+      await NotificationService.cancelServiceReminders(action.orderNo, action.itemLineNo);
+    }
   }
 
   /// Da inviare (in attesa e fallite), nell'ordine in cui sono state fatte.

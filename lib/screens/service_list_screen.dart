@@ -8,6 +8,7 @@ import '../models/service_assignment.dart';
 import '../services/bc_api_service.dart';
 import '../services/clock_service.dart';
 import '../services/local_db_service.dart';
+import '../services/service_reminders.dart';
 import '../services/sync_service.dart';
 import 'service_detail_screen.dart';
 
@@ -44,6 +45,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
     await SyncService.instance.syncAll();
     try {
       final assignments = await BcApiService.instance.fetchServiceAssignments();
+      ServiceReminders.update(assignments);
       assignments.sort((a, b) {
         final byDate = a.allocationDate.compareTo(b.allocationDate);
         if (byDate != 0) return byDate;

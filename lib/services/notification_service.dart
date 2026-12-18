@@ -1,6 +1,7 @@
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:intl/intl.dart';
@@ -46,6 +47,7 @@ class NotificationService {
         tz.setLocalLocation(tz.getLocation('Europe/Zurich'));
       }
       await _plugin.initialize(
+        onDidReceiveNotificationResponse: (r) => _onTap(r.payload),
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
           iOS: DarwinInitializationSettings(
@@ -56,6 +58,9 @@ class NotificationService {
         ),
       );
       _ready = true;
+      // App aperta toccando un promemoria dell'intervento.
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp == true) _onTap(launch!.notificationResponse?.payload);
     } catch (e) {
       developer.log('Notifiche non inizializzate', name: 'NotificationService', error: e);
     }
@@ -141,14 +146,110 @@ class NotificationService {
     }
   }
 
-  static Future<void> _schedule(int id, DateTime at, String title, String body) => _plugin.zonedSchedule(
+  static Future<void> _schedule(int id, DateTime at, String title, String body,
+          {bool exact = false, String? payload}) =>
+      _plugin.zonedSchedule(
         id: id,
         scheduledDate: tz.TZDateTime.from(at, tz.local),
         notificationDetails: _details,
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        androidScheduleMode:
+            exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle,
         title: title,
         body: body,
+        payload: payload,
       );
+
+  // ---------------------------------------------------------------------------
+  // Promemoria "Inizia" degli interventi (richiesta del cliente, 18.12.2026): 5 e 15 minuti
+  // dopo l'ora di inizio pianificata, se l'intervento non è ancora iniziato. Id 8000..8399,
+  // payload "service:<ordine>|<riga oggetto>". Allarmi esatti se Android li consente
+  // ("Sveglie e promemoria"), altrimenti inesatti (possono arrivare in ritardo).
+
+  static const _serviceBaseId = 8000;
+  static const _serviceMax = 200; // interventi (2 promemoria ciascuno)
+  static const servicePayloadPrefix = 'service:';
+
+  /// Intervento da aprire dopo il tocco su un promemoria (la home lo apre e lo azzera).
+  static final pendingService = ValueNotifier<String?>(null);
+
+  static void _onTap(String? payload) {
+    if (payload != null && payload.startsWith(servicePayloadPrefix)) {
+      pendingService.value = payload.substring(servicePayloadPrefix.length);
+    }
+  }
+
+  static String serviceKey(String orderNo, int itemLineNo) => '$orderNo|$itemLineNo';
+
+  /// Android 12+: allarmi esatti consentiti ("Sveglie e promemoria"). iOS: sempre.
+  static Future<bool> canScheduleExact() async {
+    if (!_ready || !Platform.isAndroid) return true;
+    try {
+      return await _plugin
+              .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+              ?.canScheduleExactNotifications() ??
+          true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Apre l'impostazione "Sveglie e promemoria" dell'app (Android 14+ la nega di default).
+  static Future<void> requestExact() async {
+    if (!_ready || !Platform.isAndroid) return;
+    try {
+      await _plugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+          ?.requestExactAlarmsPermission();
+    } catch (_) {}
+  }
+
+  /// Sostituisce tutti i promemoria degli interventi con quelli di [items].
+  static Future<void> scheduleServiceReminders(List<ServiceReminder> items) async {
+    if (!_ready) return;
+    try {
+      await _cancelService((_) => true);
+      final exact = await canScheduleExact();
+      final now = DateTime.now();
+      var i = 0;
+      for (final r in items.take(_serviceMax)) {
+        final payload = servicePayloadPrefix + serviceKey(r.orderNo, r.itemLineNo);
+        final startText = DateFormat('HH:mm').format(r.plannedStart);
+        final first = r.plannedStart.add(const Duration(minutes: 5));
+        final second = r.plannedStart.add(const Duration(minutes: 15));
+        if (first.isAfter(now)) {
+          await _schedule(_serviceBaseId + 2 * i, first, 'Intervento da iniziare',
+              '${r.label}: inizio previsto alle $startText. Ricordati di premere Inizia.',
+              exact: exact, payload: payload);
+        }
+        if (second.isAfter(now)) {
+          await _schedule(_serviceBaseId + 2 * i + 1, second, 'Intervento non ancora iniziato',
+              '${r.label}: doveva iniziare alle $startText. Premi Inizia appena cominci.',
+              exact: exact, payload: payload);
+        }
+        i++;
+      }
+    } catch (e) {
+      developer.log('Promemoria interventi non programmati', name: 'NotificationService', error: e);
+    }
+  }
+
+  /// All'Inizia (o Termina / riprogramma) dell'intervento: niente più promemoria.
+  static Future<void> cancelServiceReminders(String orderNo, int itemLineNo) async {
+    if (!_ready) return;
+    final payload = servicePayloadPrefix + serviceKey(orderNo, itemLineNo);
+    try {
+      await _cancelService((p) => p == payload);
+    } catch (_) {}
+  }
+
+  static Future<void> _cancelService(bool Function(String? payload) match) async {
+    final pending = await _plugin.pendingNotificationRequests();
+    for (final p in pending) {
+      if (p.id >= _serviceBaseId && p.id < _serviceBaseId + 2 * _serviceMax && match(p.payload)) {
+        await _plugin.cancel(id: p.id);
+      }
+    }
+  }
 
   /// Al Termina / Fine pausa (e alla chiusura automatica fatta dall'app).
   static Future<void> cancelOpenPunch() async {
@@ -159,4 +260,18 @@ class NotificationService {
       }
     } catch (_) {}
   }
+}
+
+/// Un intervento da ricordare: ora di inizio pianificata e testo (ordine e cliente).
+class ServiceReminder {
+  final String orderNo;
+  final int itemLineNo;
+  final DateTime plannedStart;
+  final String label;
+  const ServiceReminder({
+    required this.orderNo,
+    required this.itemLineNo,
+    required this.plannedStart,
+    required this.label,
+  });
 }
