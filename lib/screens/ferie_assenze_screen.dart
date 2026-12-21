@@ -224,11 +224,9 @@ class _FerieAssenzeScreenState extends State<FerieAssenzeScreen> {
         AssenzaType.ferie => Icons.beach_access_outlined,
         AssenzaType.malattia => Icons.medical_services_outlined,
         AssenzaType.infortunio => Icons.warning_amber_outlined,
+        AssenzaType.scuolaCorsiInteraziendali || AssenzaType.corsiFormazione => Icons.school_outlined,
+        AssenzaType.militare => Icons.military_tech_outlined,
       };
 
-  String _labelFor(AssenzaType type) => switch (type) {
-        AssenzaType.ferie => 'Ferie',
-        AssenzaType.malattia => 'Malattia',
-        AssenzaType.infortunio => 'Infortunio',
-      };
+  String _labelFor(AssenzaType type) => type.label;
 }

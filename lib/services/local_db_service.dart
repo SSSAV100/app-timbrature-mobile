@@ -750,7 +750,7 @@ class LocalDbService {
       items.add(UnsentItem('Timbratura ${d(e.timestamp)}', err(e.status, e.errorMessage)));
     }
     for (final e in await getPendingAssenze()) {
-      items.add(UnsentItem('Assenza (${e.type.name}) dal ${d(e.startDate)} al ${d(e.endDate)}', err(e.status, e.errorMessage)));
+      items.add(UnsentItem('Assenza (${e.type.label}) dal ${d(e.startDate)} al ${d(e.endDate)}', err(e.status, e.errorMessage)));
     }
     for (final e in await getPendingServiceActions()) {
       items.add(UnsentItem('Intervento ${e.orderNo} (${e.kind.name}) del ${d(e.createdAt)}', err(e.status, e.errorMessage)));

@@ -17,6 +17,7 @@ import '../services/local_db_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/clock_card.dart';
 import '../widgets/time_entry_tile.dart';
+import '../widgets/project_picker.dart';
 
 class OreProgettiScreen extends StatefulWidget {
   const OreProgettiScreen({super.key});
@@ -360,7 +361,10 @@ class _AddTimeEntrySheetState extends State<_AddTimeEntrySheet> {
   @override
   void initState() {
     super.initState();
-    _selectProject(widget.projects.first);
+    // Proposto l'ultimo progetto usato su questo telefono (0.24.0), non il primo dell'elenco.
+    RecentProjects.mostRecent(widget.projects).then((p) {
+      if (mounted && p != null && _selectedProject == null) setState(() => _selectProject(p));
+    });
   }
 
   // Con una sola attività registrabile la si preseleziona.
@@ -388,6 +392,10 @@ class _AddTimeEntrySheetState extends State<_AddTimeEntrySheet> {
   Future<void> _save() async {
     // L'attività è obbligatoria: la registrazione sul registro commesse di
     // BC richiede il "Job Task No.".
+    if (_selectedProject == null) {
+      _showError('Scegli il progetto.');
+      return;
+    }
     if (_selectedTask == null) {
       _showError((_selectedProject?.tasks ?? const []).isEmpty
               ? 'Questo progetto non ha attività su cui registrare ore: contatta l\'ufficio.'
@@ -447,13 +455,13 @@ class _AddTimeEntrySheetState extends State<_AddTimeEntrySheet> {
           children: [
             const Text('Nuova riga ore', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
             const SizedBox(height: 16),
-            DropdownButtonFormField<Project>(
-              initialValue: _selectedProject,
-              decoration: const InputDecoration(labelText: 'Progetto/cantiere'),
-              items: widget.projects
-                  .map((p) => DropdownMenuItem(value: p, child: Text(p.description)))
-                  .toList(),
-              onChanged: (p) => setState(() => _selectProject(p)),
+            ProjectPickerField(
+              projects: widget.projects,
+              value: _selectedProject,
+              onChanged: (p) => setState(() {
+                _selectProject(p);
+                _error = null;
+              }),
             ),
             const SizedBox(height: 12),
             // Key legata al progetto: cambiando progetto il campo si

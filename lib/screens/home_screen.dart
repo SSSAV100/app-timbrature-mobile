@@ -511,21 +511,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildModules() {
+    // Chi in BC "Non timbra" (Burdino, ufficio) non ha il modulo progetti: niente Ore progetti
+    // né Bollettino (0.24.0). Finché `me` non è letto restano visibili, come prima.
+    final projects = _currentUser?.hasProjectsModule ?? true;
     return _buildTileGrid([
-      ModuleTile(
-        icon: Icons.work_outline_rounded,
-        color: AppColors.primary,
-        label: 'Ore progetti',
-        subtitle: 'Registra le ore di lavoro',
-        onTap: () => _open(const OreProgettiScreen()),
-      ),
-      ModuleTile(
-        icon: Icons.assignment_outlined,
-        color: const Color(0xFF0B7A9C),
-        label: 'Bollettino a regia',
-        subtitle: 'Materiale e manodopera',
-        onTap: () => _open(const ProjectReportsScreen()),
-      ),
+      if (projects)
+        ModuleTile(
+          icon: Icons.work_outline_rounded,
+          color: AppColors.primary,
+          label: 'Ore progetti',
+          subtitle: 'Registra le ore di lavoro',
+          onTap: () => _open(const OreProgettiScreen()),
+        ),
+      if (projects)
+        ModuleTile(
+          icon: Icons.assignment_outlined,
+          color: const Color(0xFF0B7A9C),
+          label: 'Bollettino a regia',
+          subtitle: 'Materiale e manodopera',
+          onTap: () => _open(const ProjectReportsScreen()),
+        ),
       // Sezione Service: interventi assegnati dalla Dispatch Board,
       // solo per chi ha il modulo (flag "Tecnico Service" in BC).
       if (_currentUser?.hasServiceModule == true)
@@ -541,7 +546,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         icon: Icons.beach_access_outlined,
         color: const Color(0xFFD9692E),
         label: 'Ferie e assenze',
-        subtitle: 'Ferie, malattia, infortunio',
+        subtitle: 'Ferie, malattia, formazione',
         onTap: () => _open(const FerieAssenzeScreen()),
       ),
       if (_currentUser?.hasExpensesModule == true)

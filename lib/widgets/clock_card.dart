@@ -23,6 +23,7 @@ import '../services/location_service.dart';
 import '../services/team_service.dart';
 import 'big_button.dart';
 import 'sync_status_dot.dart';
+import 'project_picker.dart';
 
 final _hm = DateFormat('HH:mm');
 
@@ -862,14 +863,9 @@ class _ClockTargetSheetState extends State<ClockTargetSheet> {
                   const Text('Nessun progetto disponibile: aggiorna la home e riprova.',
                       style: TextStyle(fontSize: 13, color: Colors.orange))
                 else ...[
-                  DropdownButtonFormField<Project>(
-                    initialValue: _project,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Progetto/cantiere'),
-                    items: _projects
-                        .map((p) => DropdownMenuItem(
-                            value: p, child: Text(p.description, overflow: TextOverflow.ellipsis)))
-                        .toList(),
+                  ProjectPickerField(
+                    projects: _projects,
+                    value: _project,
                     onChanged: (p) => setState(() {
                       _selectProject(p);
                       _error = null;

@@ -30,6 +30,8 @@ class _AssenzaFormScreenState extends State<AssenzaFormScreen> {
   final ImagePicker _imagePicker = ImagePicker();
 
   AssenzaType _type = AssenzaType.ferie;
+  // Ultimo tipo scelto nel gruppo Formazione e militare.
+  AssenzaType _trainingType = AssenzaType.scuolaCorsiInteraziendali;
   DateTimeRange _dateRange = DateTimeRange(start: DateTime.now(), end: DateTime.now());
   String? _attachmentPath;
   bool _isSubmitting = false;
@@ -123,7 +125,8 @@ class _AssenzaFormScreenState extends State<AssenzaFormScreen> {
       AssenzaRequest.attachmentRequired(_type, _dateRange.start, _dateRange.end, apprentice: _apprentice);
 
   // Malattia corta: il certificato si può allegare anche se non obbligatorio.
-  bool get _showAttachment => _type == AssenzaType.malattia || _type == AssenzaType.infortunio;
+  // Formazione e militare: attestato o convocazione facoltativi (0.24.0).
+  bool get _showAttachment => _type == AssenzaType.malattia || _type == AssenzaType.infortunio || _type.isTraining;
 
   Future<void> _submit() async {
     final hours = double.tryParse(_hoursController.text.replaceAll(',', '.'));
@@ -165,9 +168,7 @@ class _AssenzaFormScreenState extends State<AssenzaFormScreen> {
         endDate: _dateRange.end,
         hoursPerDay: hours,
         note: _noteController.text.trim().isEmpty ? null : _noteController.text.trim(),
-        incidentDescription: _type == AssenzaType.infortunio
-            ? _incidentDescriptionController.text.trim()
-            : null,
+        incidentDescription: _type == AssenzaType.infortunio ? _incidentDescriptionController.text.trim() : null,
         incidentLocation: _type == AssenzaType.infortunio && _incidentLocationController.text.trim().isNotEmpty
             ? _incidentLocationController.text.trim()
             : null,
@@ -186,6 +187,33 @@ class _AssenzaFormScreenState extends State<AssenzaFormScreen> {
     }
   }
 
+  Widget _typeTile(IconData icon, String label, bool selected, AssenzaType Function() type) {
+    final color = selected ? AppColors.primary : AppColors.textSecondary;
+    return InkWell(
+      onTap: () => setState(() => _type = type()),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        height: 64,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.accentBg : AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: selected ? AppColors.primary : AppColors.border, width: selected ? 2 : 1),
+        ),
+        child: Row(children: [
+          Icon(icon, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, fontWeight: selected ? FontWeight.w600 : FontWeight.w500, color: color)),
+          ),
+        ]),
+      ),
+    );
+  }
+
   void _showError(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
@@ -199,16 +227,43 @@ class _AssenzaFormScreenState extends State<AssenzaFormScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
-          SegmentedButton<AssenzaType>(
-            segments: const [
-              ButtonSegment(value: AssenzaType.ferie, label: Text('Ferie')),
-              ButtonSegment(value: AssenzaType.malattia, label: Text('Malattia')),
-              ButtonSegment(value: AssenzaType.infortunio, label: Text('Infortunio')),
-            ],
-            selected: {_type},
-            onSelectionChanged: (selection) => setState(() => _type = selection.first),
-          ),
-          const SizedBox(height: 20),
+          // Quattro mattonelle (0.24.0): con "Formazione e militare" il tipo si sceglie sotto.
+          Row(children: [
+            Expanded(
+                child: _typeTile(
+                    Icons.beach_access_outlined, 'Ferie', _type == AssenzaType.ferie, () => AssenzaType.ferie)),
+            const SizedBox(width: 8),
+            Expanded(
+                child: _typeTile(Icons.medical_services_outlined, 'Malattia', _type == AssenzaType.malattia,
+                    () => AssenzaType.malattia)),
+          ]),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+                child: _typeTile(Icons.warning_amber_outlined, 'Infortunio', _type == AssenzaType.infortunio,
+                    () => AssenzaType.infortunio)),
+            const SizedBox(width: 8),
+            Expanded(
+                child:
+                    _typeTile(Icons.school_outlined, 'Formazione e militare', _type.isTraining, () => _trainingType)),
+          ]),
+          const SizedBox(height: 16),
+          if (_type.isTraining) ...[
+            DropdownButtonFormField<AssenzaType>(
+              initialValue: _type,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Tipo'),
+              items: const [
+                AssenzaType.scuolaCorsiInteraziendali,
+                AssenzaType.corsiFormazione,
+                AssenzaType.militare,
+              ].map((t) => DropdownMenuItem(value: t, child: Text(t.label))).toList(),
+              onChanged: (t) => setState(() {
+                if (t != null) _type = _trainingType = t;
+              }),
+            ),
+            const SizedBox(height: 12),
+          ],
 
           InkWell(
             onTap: _pickDateRange,
@@ -278,9 +333,12 @@ class _AssenzaFormScreenState extends State<AssenzaFormScreen> {
           if (_showAttachment) ...[
             const SizedBox(height: 20),
             Text(
-              _type == AssenzaType.malattia
-                  ? 'Certificato medico (${_requiresAttachment ? 'obbligatorio' : 'facoltativo: obbligatorio da 3 giorni'})'
-                  : 'Referto/dichiarazione per l\'assicuratore (obbligatorio)',
+              switch (_type) {
+                AssenzaType.malattia =>
+                  'Certificato medico (${_requiresAttachment ? 'obbligatorio' : 'facoltativo: obbligatorio da 3 giorni'})',
+                AssenzaType.infortunio => 'Referto/dichiarazione per l\'assicuratore (obbligatorio)',
+                _ => 'Attestato o convocazione (facoltativo)',
+              },
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
             ),
             const SizedBox(height: 8),

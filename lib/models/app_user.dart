@@ -70,6 +70,9 @@ class AppUser {
 
   bool get hasServiceModule => modules.contains('service');
 
+  /// Ore progetti e Bollettino a regia: senza per chi in BC "Non timbra" (0.24.0).
+  bool get hasProjectsModule => modules.contains('progetti');
+
   /// Note spese nell'app: solo se attivo nella Setup di BC ("spese").
   bool get hasExpensesModule => modules.contains('spese');
 

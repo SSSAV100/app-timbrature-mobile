@@ -1,7 +1,27 @@
 import 'timesheet_entry.dart' show SyncStatus;
 
-/// Tipologia di assenza, come da specifica funzionale sezione 8.
-enum AssenzaType { ferie, malattia, infortunio }
+/// Tipologia di assenza, come da specifica funzionale sezione 8. Formazione e militare
+/// (richiesta del cliente, 21.12.2026, 0.24.0): stessi nomi dell'enum "SS Absence Type" di BC.
+enum AssenzaType {
+  ferie,
+  malattia,
+  infortunio,
+  scuolaCorsiInteraziendali,
+  corsiFormazione,
+  militare;
+
+  /// Gruppo "Formazione e militare": subito in SwissSalary, allegato facoltativo.
+  bool get isTraining => this == scuolaCorsiInteraziendali || this == corsiFormazione || this == militare;
+
+  String get label => switch (this) {
+        ferie => 'Ferie',
+        malattia => 'Malattia',
+        infortunio => 'Infortunio',
+        scuolaCorsiInteraziendali => 'Scuola e corsi interaziendali',
+        corsiFormazione => 'Corsi e formazione',
+        militare => 'Militare',
+      };
+}
 
 /// Una richiesta di ferie, o una segnalazione di assenza per malattia o
 /// infortunio. Coerentemente con il resto dell'app, tutto è espresso in
@@ -50,7 +70,8 @@ class AssenzaRequest {
   static bool attachmentRequired(AssenzaType type, DateTime start, DateTime end, {required bool apprentice}) {
     if (type == AssenzaType.infortunio) return true;
     if (type != AssenzaType.malattia) return false;
-    final days = DateTime(end.year, end.month, end.day).difference(DateTime(start.year, start.month, start.day)).inDays + 1;
+    final days =
+        DateTime(end.year, end.month, end.day).difference(DateTime(start.year, start.month, start.day)).inDays + 1;
     return days >= 3 || apprentice;
   }
 

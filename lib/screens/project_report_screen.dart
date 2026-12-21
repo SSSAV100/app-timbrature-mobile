@@ -22,6 +22,7 @@ import '../widgets/labor_sheet.dart';
 import '../widgets/material_sheet.dart';
 import '../widgets/sync_status_dot.dart';
 import 'signature_pad_screen.dart';
+import '../widgets/project_picker.dart';
 
 /// Bollettino a regia (richiesta del cliente, 26.11.2026): modulo della home.
 /// Elenco dei bollettini fatti da questo telefono, con lo stato di invio, e
@@ -405,13 +406,10 @@ class _ProjectReportScreenState extends State<ProjectReportScreen> {
           if (_loadError != null)
             Text(_loadError!, style: TextStyle(fontSize: 12, color: AppColors.danger))
           else
-            DropdownButtonFormField<Project>(
-              initialValue: _project,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Progetto'),
-              items: _projects
-                  .map((p) => DropdownMenuItem(value: p, child: Text(p.description, overflow: TextOverflow.ellipsis)))
-                  .toList(),
+            ProjectPickerField(
+              projects: _projects,
+              value: _project,
+              label: 'Progetto',
               onChanged: _selectProject,
             ),
           const SizedBox(height: 12),
