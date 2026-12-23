@@ -1,6 +1,6 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from '@azure/functions';
 import { getCustomer } from '../lib/config';
-import { bcFetch, odataString } from '../lib/bc';
+import { bcFetch, bcFetchAllPages, odataString } from '../lib/bc';
 import { verifyToken } from '../lib/token';
 
 // /api/bc/{entitySet...}: le chiamate dell'app (login utente e password)
@@ -36,6 +36,8 @@ const READ_FILTER: Record<string, ((emp: string, res: string) => string) | null>
   teamMembers: null,
   // Documenti per il montatore (16.12.2026): allegati dell'ufficio sugli ordini assegnati.
   serviceDocuments: (_emp, res) => `resourceNo eq ${odataString(res || '-')}`,
+  // Note del pianificatore sul tecnico (23.12.2026, BC 1.0.0.62): solo quelle della sua risorsa.
+  resourceNotes: (_emp, res) => `resourceNo eq ${odataString(res || '-')}`,
 };
 
 // Insiemi in cui il filtro dell'app (es. id eq 12 per scaricare un file) resta, in AND con
@@ -98,7 +100,11 @@ export async function bcProxy(request: HttpRequest, context: InvocationContext):
       return { status: 403, jsonBody: { error: 'Operazione non disponibile con il login utente e password.' } };
     }
 
-    const text = await response.text();
+    // Letture di elenchi: tutte le pagine di BC in una sola risposta (22.12.2026).
+    const text =
+      method === 'GET' && response.ok && path === entitySet
+        ? await bcFetchAllPages(customer, response)
+        : await response.text();
     if (!response.ok) context.warn(`${method} ${entitySet} -> ${response.status}: ${text.slice(0, 500)}`);
     return {
       status: response.status,

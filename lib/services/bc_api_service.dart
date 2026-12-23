@@ -14,6 +14,7 @@ import '../models/service_action.dart';
 import '../models/service_assignment.dart';
 import '../models/time_entry.dart';
 import '../models/timesheet_entry.dart';
+import '../models/resource_note.dart';
 import 'auth_service.dart';
 
 /// Client HTTP verso le API personalizzate di Business Central.
@@ -30,8 +31,7 @@ class BcApiService {
   Future<Map<String, String>> _authHeaders() async {
     final token = await AuthService.instance.getValidAccessToken();
     if (token == null) {
-      throw BcApiException(
-          'Sessione scaduta, effettuare nuovamente il login.');
+      throw BcApiException('Sessione scaduta, effettuare nuovamente il login.');
     }
     return {
       'Authorization': 'Bearer $token',
@@ -69,9 +69,7 @@ class BcApiService {
     final cached = await LocalFiles.readCache(_projectsCacheFile);
     if (cached == null) throw error;
     projectsFromCache = true;
-    return (jsonDecode(cached) as List<dynamic>)
-        .map((e) => Project.fromJson(e as Map<String, dynamic>))
-        .toList();
+    return (jsonDecode(cached) as List<dynamic>).map((e) => Project.fromJson(e as Map<String, dynamic>)).toList();
   }
 
   /// True se l'ultimo [fetchAssignedProjects] ha restituito la copia locale
@@ -107,6 +105,31 @@ class BcApiService {
 
   /// Interventi assegnati al tecnico (Dispatch Board). Con BC non
   /// raggiungibile restituisce l'ultimo elenco letto ([serviceFromCache]).
+  /// Note del pianificatore sulla risorsa del tecnico (0.25.0). Mai bloccante: senza l'API
+  /// (BC precedente alla 1.0.0.62, server non aggiornato) nessuna nota; senza rete l'ultima copia.
+  Future<List<ResourceNote>> fetchResourceNotes() async {
+    const cacheFile = 'resource_notes.json';
+    try {
+      final headers = await _authHeaders();
+      final response = await http.get(Uri.parse('${AuthService.instance.apiBaseUrl}/resourceNotes'), headers: headers);
+      if (response.statusCode == 404) return const [];
+      _throwIfNotOk(response);
+      final rows = _values(response);
+      await LocalFiles.writeCache(cacheFile, jsonEncode(rows));
+      return rows.map(ResourceNote.fromJson).toList();
+    } catch (_) {
+      try {
+        final cached = await LocalFiles.readCache(cacheFile);
+        if (cached == null) return const [];
+        return (jsonDecode(cached) as List<dynamic>)
+            .map((e) => ResourceNote.fromJson(e as Map<String, dynamic>))
+            .toList();
+      } catch (_) {
+        return const [];
+      }
+    }
+  }
+
   Future<List<ServiceAssignment>> fetchServiceAssignments() async {
     final rows = await _getWithCache('serviceAssignments', 'service_assignments.json');
     return rows.map(ServiceAssignment.fromJson).toList();
@@ -474,7 +497,8 @@ class BcApiService {
   /// Ferie in attesa dell'utente corrente (primo o secondo approvatore).
   Future<List<VacationApprovalItem>> fetchVacationApprovals() async {
     final headers = await _authHeaders();
-    final response = await http.get(Uri.parse('${AuthService.instance.apiBaseUrl}/vacationApprovals'), headers: headers);
+    final response =
+        await http.get(Uri.parse('${AuthService.instance.apiBaseUrl}/vacationApprovals'), headers: headers);
     _throwIfNotOk(response);
     final rows = (jsonDecode(response.body)['value'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
     return rows.map(VacationApprovalItem.fromJson).toList();
@@ -575,4 +599,3 @@ class VacationApprovalItem {
         level: (j['level'] as num? ?? 1).toInt(),
       );
 }
-

@@ -48,5 +48,35 @@ export async function bcFetch(
   return fetch(`${bcBaseUrl(customer)}/${pathAndQuery}`, { method: init.method, headers, body: init.body });
 }
 
+/**
+ * Pagine successive di una lettura (22.12.2026): BC restituisce al massimo 20'000 righe per
+ * chiamata e mette il resto in `@odata.nextLink`. Con le commesse di Crivelli le attività sono
+ * più di 28'000 e l'app vedeva solo la prima pagina (progetti senza attività). Qui si seguono i
+ * link, solo verso lo stesso BC del cliente, e si restituisce un'unica lista.
+ */
+export async function bcFetchAllPages(customer: Customer, first: Response, maxPages = 20): Promise<string> {
+  const text = await first.text();
+  let data = JSON.parse(text) as { value?: unknown[]; '@odata.nextLink'?: string };
+  if (!Array.isArray(data.value) || !data['@odata.nextLink']) return text;
+
+  const base = bcBaseUrl(customer);
+  const values = [...data.value];
+  let next: string | undefined = data['@odata.nextLink'];
+  for (let page = 1; next && page < maxPages; page++) {
+    if (!next.startsWith(base)) throw new Error(`nextLink inatteso: ${next.slice(0, 200)}`);
+    const response = await fetch(next, {
+      headers: { Authorization: `Bearer ${await getBcToken(customer.tenantId)}`, Accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error(`Pagina successiva ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    data = (await response.json()) as typeof data;
+    values.push(...(data.value ?? []));
+    next = data['@odata.nextLink'];
+  }
+  if (next) throw new Error(`Troppe pagine (oltre ${maxPages})`);
+  const merged: Record<string, unknown> = { ...data, value: values };
+  delete merged['@odata.nextLink'];
+  return JSON.stringify(merged);
+}
+
 /** Valore stringa per un $filter OData (apici raddoppiati). */
 export const odataString = (value: string) => `'${value.replace(/'/g, "''")}'`;

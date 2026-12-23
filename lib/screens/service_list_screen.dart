@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../core/day_parts.dart';
 import '../core/theme.dart';
+import '../models/resource_note.dart';
 import '../models/service_action.dart';
 import '../models/service_assignment.dart';
 import '../services/bc_api_service.dart';
@@ -23,6 +24,8 @@ class ServiceListScreen extends StatefulWidget {
 
 class _ServiceListScreenState extends State<ServiceListScreen> {
   List<ServiceAssignment> _assignments = [];
+  // Note del pianificatore (0.25.0): blocchi gialli tra gli interventi, non si aprono.
+  List<ResourceNote> _notes = [];
 
   /// Azioni fatte dall'app per intervento (chiave ordine/riga), per mostrare
   /// lo stesso stato del dettaglio anche prima che arrivino in BC.
@@ -44,7 +47,12 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
     // Prima si inviano le azioni in coda, così lo stato letto è aggiornato.
     await SyncService.instance.syncAll();
     try {
-      final assignments = await BcApiService.instance.fetchServiceAssignments();
+      final results = await Future.wait([
+        BcApiService.instance.fetchServiceAssignments(),
+        BcApiService.instance.fetchResourceNotes(),
+      ]);
+      final assignments = results[0] as List<ServiceAssignment>;
+      final notes = results[1] as List<ResourceNote>;
       ServiceReminders.update(assignments);
       assignments.sort((a, b) {
         final byDate = a.allocationDate.compareTo(b.allocationDate);
@@ -60,6 +68,7 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
       }
       setState(() {
         _assignments = assignments;
+        _notes = notes;
         _actionsByKey = actionsByKey;
         if (BcApiService.instance.serviceFromCache) {
           _message = 'Offline: elenco interventi dell\'ultimo aggiornamento.';
@@ -83,11 +92,25 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final byDay = <DateTime, List<ServiceAssignment>>{};
+    // Interventi e note insieme, per giorno; nel giorno prima le note senza orario, poi tutto
+    // per ora (gli interventi senza ora in fondo).
+    final byDay = <DateTime, List<Object>>{};
     for (final a in _assignments) {
       final day = DateTime(a.allocationDate.year, a.allocationDate.month, a.allocationDate.day);
       byDay.putIfAbsent(day, () => []).add(a);
     }
+    for (final n in _notes) {
+      byDay.putIfAbsent(DateTime(n.date.year, n.date.month, n.date.day), () => []).add(n);
+    }
+    String sortKey(Object item) => switch (item) {
+          ResourceNote n => n.startTime ?? '00:00',
+          ServiceAssignment a => a.startingTime ?? '99:99',
+          _ => '99:99',
+        };
+    for (final items in byDay.values) {
+      items.sort((x, y) => sortKey(x).compareTo(sortKey(y)));
+    }
+    final days = byDay.keys.toList()..sort();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Interventi')),
@@ -112,29 +135,32 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
                 padding: EdgeInsets.symmetric(vertical: 40),
                 child: Center(child: CircularProgressIndicator()),
               )
-            else if (_assignments.isEmpty)
+            else if (_assignments.isEmpty && _notes.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 40),
                 child: Center(
                   child: Text('Nessun intervento assegnato.', style: TextStyle(color: AppColors.textSecondary)),
                 ),
               ),
-            for (final entry in byDay.entries) ...[
+            for (final day in days) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 8, bottom: 6),
                 child: Text(
-                  _dayLabel(entry.key),
+                  _dayLabel(day),
                   style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
                 ),
               ),
-              for (final a in entry.value)
-                _AssignmentTile(
-                  assignment: a,
-                  state:
-                      ServiceAction.effectiveState(a.state, _actionsByKey['${a.orderNo}/${a.itemLineNo}'] ?? const [],
-                          day: a.allocationDate),
-                  onTap: () => _open(a),
-                ),
+              for (final item in byDay[day]!)
+                if (item is ResourceNote)
+                  _NoteTile(note: item)
+                else if (item is ServiceAssignment)
+                  _AssignmentTile(
+                    assignment: item,
+                    state: ServiceAction.effectiveState(
+                        item.state, _actionsByKey['${item.orderNo}/${item.itemLineNo}'] ?? const [],
+                        day: item.allocationDate),
+                    onTap: () => _open(item),
+                  ),
             ],
           ],
         ),
@@ -151,6 +177,45 @@ class _ServiceListScreenState extends State<ServiceListScreen> {
     if (diff == 1) return 'Domani · $label';
     if (diff == -1) return 'Ieri · $label';
     return label;
+  }
+}
+
+/// Nota del pianificatore: blocco giallo, come nel calendario risorse di BC. Non si apre.
+class _NoteTile extends StatelessWidget {
+  final ResourceNote note;
+  const _NoteTile({required this.note});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF4C2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE8C547), width: 0.8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.sticky_note_2_outlined, size: 20, color: Color(0xFF8A6D00)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  [note.timeRange ?? 'Tutto il giorno', 'Nota dell\'ufficio'].join('  ·  '),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF8A6D00)),
+                ),
+                const SizedBox(height: 2),
+                Text(note.text, style: const TextStyle(fontSize: 14, color: AppColors.textPrimary)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
